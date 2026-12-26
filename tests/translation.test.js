@@ -9,15 +9,14 @@ const manifest = JSON.parse(read('manifest.json'));
 const languages = { en: '英语', zh: '中文' };
 const config = { 'silicon-key': ' test-key ', 'silicon-model': 'deepseek-ai/DeepSeek-V3' };
 const ok = { ok: true, status: 200, json: { choices: [{ message: { content: ' 苹果 ' } }] } };
-const paymentRequired = { ok: false, status: 402, json: { message: 'Sorry, your account balance is insufficient' } };
 
 function silicon(...responses) {
   const requests = [];
-  const chrome = { runtime: { sendMessage: async message => {
-    requests.push(message);
+  const ProviderHTTP = { send: async (url, options) => {
+    requests.push({url, options});
     return responses.shift();
-  } } };
-  const api = vm.runInNewContext(read('siliconflow.js') + '\nSiliconFlow', { chrome });
+  } };
+  const api = vm.runInNewContext(read('catalog.js') + read('siliconflow.js') + '\nSiliconFlow', { ProviderHTTP });
   const translate = (settings = config, options) => api.translate(settings, 'apple', 'auto', 'zh', languages, options);
   return { requests, translate };
 }
@@ -28,10 +27,13 @@ test('插件的三个入口均先加载共用引擎，所有脚本可解析', ()
     entries.push(Array.from(read(html).matchAll(/<script src="([^"]+)"/g), match => match[1]));
   }
   for (const files of entries) {
-    assert.deepEqual(files.slice(0, 2), ['local-translate.js', 'siliconflow.js']);
+    assert.deepEqual(files.slice(0, 3), ['catalog.js', 'local-translate.js', 'translation.js']);
     new vm.Script(files.map(read).join('\n'));
   }
-  new vm.Script(read(manifest.background.service_worker));
+  const worker = read(manifest.background.service_worker);
+  const modules = Array.from(worker.split('\n')[0].matchAll(/'([^']+.js)'/g), item => item[1]);
+  assert.ok(modules.includes('providers.js'));
+  new vm.Script([...modules.map(read), worker].join('\n'));
 });
 
 test('默认混元翻译只发送一次请求，密钥不进入 URL 或消息体', async () => {
@@ -99,9 +101,9 @@ test('本地翻译支持中英双向、用后释放，不在普通划词时自�
       return { translate: async word => word === 'apple' ? '苹果' : 'apple', destroy: () => events.push('destroy') };
     }
   };
-  const local = vm.runInNewContext(read('local-translate.js') + '\nLocalTranslate', { Translator });
+  const local = vm.runInNewContext(read('catalog.js') + read('local-translate.js') + '\nLocalTranslate', { Translator });
   assert.equal((await local.translate('apple', 'auto', 'zh')).translatedText, '苹果');
-  assert.equal((await local.translate('苹果', 'auto', 'zh')).translatedText, 'apple');
+  assert.equal((await local.translate('苹果', 'auto', 'en')).translatedText, 'apple');
   Translator.availability = async () => 'downloadable';
   await assert.rejects(local.translate('apple', 'en', 'zh'), /语言包/);
   assert.deepEqual(events, ['en-zh', 'destroy', 'zh-en', 'destroy']);
@@ -133,14 +135,15 @@ test('主引擎为本地时不发网络请求，硅基流动 402 后只尝试已
     runtime: {
       onMessage: { addListener: fn => { onMessage = fn; } },
       getManifest: () => manifest,
-      sendMessage: async message => { requests.push(message.url); return paymentRequired; }
+      sendMessage: async message => { requests.push(message); return { error: '硅基流动（HTTP 402）账户余额不足' }; }
     },
     storage: { sync: { get: async defaults => Object.fromEntries(
       Object.entries(defaults).map(([key, value]) => [key, settings[key] ?? value])
     ) } }
   };
   const context = vm.createContext({
-    chrome, window: { addEventListener() {} }, document: { addEventListener() {} },
+    chrome, window: { addEventListener() {} }, document: { addEventListener() {}, createElement: () => ({}), body: { appendChild() {} } },
+    setTimeout() {},
     navigator: { clipboard: { writeText: value => copied.push(value) } },
     Translator: {
       availability: async () => 'available',
@@ -155,5 +158,5 @@ test('主引擎为本地时不发网络请求，硅基流动 402 后只尝试已
     assert.equal(requests.length, primaryEngine === 'local' ? 0 : 1);
   }
   assert.deepEqual(copied, ['文档', '文档']);
-  assert.deepEqual(requests, ['https://api.siliconflow.cn/v1/chat/completions']);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ action:'translate-online', id:'silicon', text:'documentation', from:'auto', to:'zh' }]);
 });

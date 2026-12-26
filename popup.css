@@ -1,0 +1,42 @@
+body{width:402px;background:var(--paper);padding:0 18px;font-size:13px}
+header{height:64px}
+header .row{gap:3px}
+.languages{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:7px;margin:2px 0 12px}
+.language-trigger{justify-content:center;gap:9px;background:var(--wash);border:none}
+.language-trigger:hover{box-shadow:inset 0 0 0 1px var(--line)}
+#swapBtn{color:var(--brand)}
+.input-wrap{position:relative;overflow:hidden;border-radius:13px;border:1px solid var(--line)}
+.input-wrap:focus-within{border-color:var(--focus);box-shadow:0 0 0 3px var(--tint)}
+#inputText{display:block;width:100%;height:109px;resize:none;border:0;outline:none;padding:12px 34px 6px 14px;font-size:16px;line-height:1.6;scrollbar-width:thin}
+#inputText::placeholder{font-size:14px}
+#clearBtn{position:absolute;right:6px;top:6px;width:25px;height:25px}
+.input-footer{padding:4px 14px 10px;font-variant-numeric:tabular-nums}
+.input-footer .small{font-size:11px}
+.command{margin:12px 0}
+.engine{flex:1;color:var(--muted);min-width:0;gap:4px}
+#engineSelect{max-width:100%;padding:6px 3px;border:none;font-size:13px;font-weight:550}
+#translateBtn{min-width:102px;font-size:14px}
+.result{padding:8px 14px 14px;background:var(--tint);border-radius:13px;border:1px solid var(--soft)}
+#detectedChip{color:var(--brand);font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.result .icon{color:var(--brand);height:28px;width:28px}
+.result .row{gap:0;margin-right:-5px}
+#resultBox{min-height:62px;max-height:126px;overflow:auto;margin:6px 0 0;white-space:pre-wrap;word-break:break-word;font-size:17px;line-height:1.6;scrollbar-width:thin}
+#resultBox:empty::before{content:"译文将显示在这里";color:var(--muted);font-size:14px}
+#resultBox.busy,#resultBox.error{font-size:13px}
+.error{color:var(--bad)}
+#reasons{font-size:12px;color:var(--muted);margin-top:6px;white-space:pre-line;max-height:58px;overflow:auto}
+summary{color:var(--brand)}
+#retry{color:var(--brand);font-weight:600;margin-top:6px}
+footer{min-height:51px;color:var(--muted)}
+footer button{font-size:12px;padding:6px 2px;gap:5px}
+footer button:hover{color:var(--brand);background:transparent!important}
+footer .row{gap:15px}
+#historyView{height:442px}
+#historyView h2{font-weight:600;font-size:15px}
+#historyView .search{margin:10px 0 4px}
+#historyList{max-height:344px;overflow:auto;scrollbar-width:thin}
+#historyList article{border-bottom:1px solid var(--line);display:flex;align-items:center;padding:5px 0;gap:5px}
+#historyList .reuse{text-align:start;align-items:stretch;flex-direction:column;padding:7px;flex:1;gap:2px}
+.reuse span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
+.reuse span:first-child{color:var(--muted);font-size:12px}
+#historyList p{padding:50px 8px;text-align:center;color:var(--muted)}

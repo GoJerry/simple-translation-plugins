@@ -1,144 +1,62 @@
-# 🌐 划词翻译 - Selection Translator
+# 划词翻译 · Selection Translator
 
-在网页上选中文字或从工具栏输入文本，即可翻译。支持 Chrome 本地翻译和多种在线引擎。在线服务可能限流或收费。
+Chrome Manifest V3 扩展，支持网页划词、工具栏输入、全文双语对照和截图识别。可选 110 种目标语言和 17 个引擎。不同引擎支持的语言、地区与输入长度各有差异。
 
-[![Chrome Web Store](https://img.shields.io/badge/Chrome-Extension-brightgreen.svg)](https://chrome.google.com/webstore)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+## 安装和升级
 
-## ✨ 功能特性
+1. [下载源码](https://github.com/GoJerry/simple-translation-plugins/archive/refs/heads/main.zip)并解压，也可以克隆本仓库。选择一个能长期保留的位置。
+2. 打开 `chrome://extensions/`，开启开发者模式，选择“加载已解压的扩展程序”，选中直接包含 `manifest.json` 的目录。
+3. 在普通网页上选中一个单词，点击浮动图标。浏览器内部页面可以使用工具栏手动输入。
+4. 已经加载过本仓库的用户可以在原目录更新代码，再点击该扩展的重新加载按钮并刷新已有网页。无需先卸载。
 
-- 🎯 **划词翻译** - 选中网页任意文字即可翻译
-- 🌍 **多语言支持** - 支持 20+ 种语言互译
-- 💻 **本地翻译** - 使用 Chrome 内置语言包，无需 API Key
-- 🌍 **免密钥在线引擎** - Google / MyMemory / LibreTranslate / Lingva
-- 🤖 **自选服务** - 支持硅基流动、OpenAI、DeepL 等，需有效 Key 和相应额度
-- 🖼️ **截图翻译** - 截图后免费 OCR（OCR.space，免注册即可用）识别并翻译
-- 📄 **全文翻译** - 双语对照 / 仅译文 / 仅原文 三种视图
-- 🔊 **语音朗读** - 支持翻译结果语音播放
-- 🎨 **双主题** - 浅色/深色主题自由切换
-- ⚡ **快捷键** - Ctrl+Shift+F 快速翻译（可在 `chrome://extensions/shortcuts` 自定义）
-- 📋 **一键复制** - 逐引擎复制译文 / 自动复制
-- 🔒 **数据处理** - 可以仅勾选本地引擎。在线引擎接收待译文本，设置和密钥可能随浏览器账号同步。详见[隐私说明](PRIVACY.md)。
+首次安装默认使用 Google 公共翻译接口。升级时沿用已有的引擎选择和兼容的配置。新版不会自动启用新增的模型服务。
 
-## 🚀 安装方法
+## 怎样减少翻译费用
 
-### 本地安装（开发者模式）
+**只用本地**。在「设置 → 翻译偏好」选好语言，点击“准备语言包”。看到就绪后点击“仅用本地”并保存。文本翻译不需要 API Key。自动检测模式下，准备按钮旁会显示本次准备的语言对。其他语言对可手动选好后再准备。可用性请参阅 [Chrome Translator API](https://developer.chrome.com/docs/ai/translator-api)。截图识别使用独立的在线服务。
 
-1. 下载本仓库代码并解压
-2. 打开 Chrome 浏览器，访问 `chrome://extensions/`
-3. 开启右上角的 "开发者模式"
-4. 点击 "加载已解压的扩展程序"
-5. 选择解压后的文件夹
+**添加在线引擎**。打开「设置 → 翻译引擎」，选择“免费模型”或搜索服务，展开后填写其官方凭据。先点击“测试翻译”，再启用、设为主引擎并保存。测试只发送示例词 `apple` 给该服务，付费模型可能产生费用。只想用指定服务时，关闭其他引擎。需要备用时，启用额外的引擎并打开“失败时自动切换”。
 
-更新时，在原目录更新代码，再到 `chrome://extensions/` 重新加载本扩展并刷新需要翻译的网页。保留原目录和扩展 ID 可继续使用已有设置。
+| 可选服务 | 建议配置 | 免费范围与限制 |
+| --- | --- | --- |
+| [智谱 GLM 密钥](https://bigmodel.cn/usercenter/proj-mgmt/apikeys) | `glm-4.7-flash` | [免费模型](https://docs.bigmodel.cn/cn/guide/models/free/glm-4.7-flash)，注意模型名称中的 Flash |
+| [OpenRouter 密钥](https://openrouter.ai/settings/keys) | `openrouter/free` | [自动选择免费模型](https://openrouter.ai/collections/free-models)，实际处理请求的供应商可能变化，有请求次数限制 |
+| [Groq 密钥](https://console.groq.com/keys) | `openai/gpt-oss-120b` | [Free Plan](https://console.groq.com/docs/rate-limits) 按模型和账号限流 |
+| [Gemini 密钥](https://aistudio.google.com/apikey) | `gemini-3.1-flash-lite` | [免费档](https://ai.google.dev/gemini-api/docs/pricing)受[地区](https://ai.google.dev/gemini-api/docs/available-regions)和项目限制，免费档内容可能用于改进产品 |
+| [微软翻译](https://azure.microsoft.com/zh-cn/pricing/details/translator/) | Azure Translator F0 密钥，区域资源还要填写区域 | 标准翻译每月 200 万字符免费，需选 F0 |
+| [百度通用翻译](https://fanyi-api.baidu.com/access/0) | 标准版应用 ID 和密钥 | 标准版每月 5 万字符免费，超额可能收费 |
+| [硅基流动密钥](https://cloud.siliconflow.cn/me/account/ak) | `tencent/Hunyuan-MT-7B` | [免费翻译模型](https://www.siliconflow.cn/pricing)，账户欠费可能限制服务 |
 
-## 📖 使用说明
+密钥用于识别账号。费用取决于模型、计费档位、使用量和账号状态。表中的信息按 2026 年 12 月查阅，开通前请确认服务商的最新规则。更换自选模型后请重新核对价格。
 
-### 基本使用
+还可接入[通义千问 MT](https://help.aliyun.com/zh/model-studio/machine-translation/)（百炼北京区域）、[DeepSeek 官方 API](https://api-docs.deepseek.com/quick_start/pricing)、OpenAI、DeepL 和有道。按各自账户套餐或用量计费。Google 翻译、MyMemory、LibreTranslate 和 Lingva 的公共接口免填密钥，可能限流或临时不可用。
 
-1. **划词翻译**：在普通网页选中文字。点击模式下再点绿色图标
-2. **快捷键翻译**：选中文字后按 `Ctrl+Shift+F`（可在 `chrome://extensions/shortcuts` 修改）
-3. **关闭弹窗**：按 `Esc` 键或点击关闭按钮
+## 常用操作
 
-### 设置选项
+- **划词**可选点击图标、立即翻译或手动触发。手动模式支持右键菜单和快捷键，默认 Windows 为 `Ctrl+Shift+F`，macOS 为 `Command+Shift+F`。如有冲突，可在 `chrome://extensions/shortcuts` 修改。启用悬停取词后按住 Alt 指向单词。
+- **互换语言**会把当前译文作为新的原文并反向翻译。在“自动检测 → 简体中文”下，可以让中文自动译为指定语言，默认英语。短词或汉字的语言识别可能有误，可手动选择源语言。
+- **工具栏**支持按中文名、英文名、本地名称或代码搜索语言。按 Enter 翻译，Shift+Enter 换行。切换主引擎会保存，临时更换语言仅影响当前窗口。
+- **引擎回退**会显示实际提供译文的引擎，展开提示可查看出错原因。划词多结果模式会并行请求全部已启用的引擎，可能消耗多份额度。
+- **全文翻译**按段提取网页正文，支持原文、对照、译文三种视图。可能发出多次请求。关闭后停止提交后续段落。
+- **截图翻译**先预览当前标签页的可见区域，确认后把整张预览图发送到 OCR.space。可单独设置识别语言。请避开包含敏感信息的页面。
+- **历史与备份**可在工具栏检索、复用或复制最近 100 条本机记录。在「数据与隐私」可关闭或清空历史，导入、导出翻译偏好。备份不含凭据、模型配置或历史。
 
-点击浏览器工具栏的插件图标，进入设置页面：
+## 常见问题
 
-- **目标语言**：选择翻译结果的语言
-- **源语言**：选择原文语言（支持自动检测）
-- **触发模式**：自动翻译或点击图标翻译
-- **主题风格**：浅色或深色主题
-- **自动发音**：开启后自动播放翻译结果
-
-### 优先使用本地翻译
-
-1. 桌面版 Chrome 打开扩展设置，选择源语言和目标语言。中英互译可设为“自动检测”和“中文”。
-2. 勾选“Chrome 本地翻译”，点击“准备本地语言包”。首次下载需要网络。等到出现“语言包就绪”再保存设置。
-3. 在划词浮窗或工具栏中选择“Chrome 本地翻译”作为主引擎。自动识别仅针对常见中文和英文，其他语言请指定源语言。[Chrome 支持的语言及限制](https://developer.chrome.com/docs/ai/translator-api)
-4. 只想在设备上翻译文本时，只勾选本地引擎。若希望在本地失败时自动尝试在线引擎，保留所需的在线引擎并取消“同时显示多个引擎的翻译结果”。开启该选项会同时请求所有勾选的引擎。
-
-### 排查硅基流动
-
-在“翻译引擎”中勾选硅基流动，填入 Key 和模型，点击“测试翻译”。测试只用指定模型翻译 `apple`，不会自动切换，也不会保存输入。模型留空使用 `tencent/Hunyuan-MT-7B`，费用以[硅基流动价格表](https://www.siliconflow.cn/pricing)为准。
-
-| 提示 | 处理方式 |
+| 现象 | 建议 |
 | --- | --- |
-| HTTP 401 | 核对中国站 API Key 是否完整、有效，保存后重测 |
-| HTTP 402 | 检查该 Key 所属账户的余额。欠费也可能影响免费模型。可先使用本地翻译 |
-| HTTP 403 或模型停用 | 核对认证状态、访问权限和模型 ID |
-| HTTP 429 | 该引擎触发限流，稍后再试或切换主引擎 |
+| HTTP 401 / 403 | 检查密钥是否属于当前平台、账号认证、模型权限和地区 |
+| HTTP 402 | 查看账户余额和额度。更换同一账户的密钥通常无法解决欠费。可改用本地翻译 |
+| HTTP 429 | 停止反复重试，检查速率和每日额度，关闭多结果或切换引擎 |
+| 本地语言包不可用 | 在受支持的桌面 Chrome 中先选定源语言和目标语言，进入设置准备对应语言包 |
+| 更新后旧网页没有反应 | 重新加载扩展后刷新网页。Chrome 内部页和扩展商店等受限页面请使用工具栏输入 |
 
-可查阅[硅基流动错误码](https://docs.siliconflow.cn/docs/userguide/faqs/error-code)和[平台使用协议第 6.2 条](https://docs.siliconflow.cn/docs/legals/terms-of-service)。反馈问题时请提供扩展版本、引擎、模型、状态码和不含隐私的示例词，切勿附上密钥或设置导出文件。
+## 隐私与维护
 
-## 🛠️ 技术实现
+新填或修改的密钥只写入本机扩展存储，未额外加密。旧版已同步的配置仍可读取。请阅读[隐私说明](PRIVACY.md)了解数据流向和清理方法。
 
-- **翻译接口**：本地使用 Chrome Translator API。在线翻译由扩展后台转发至对应服务。
-- **截图OCR**：OCR.space 接口（免注册即可用，也可在设置页填入自己的免费 Key 提高配额）
-- **网络层**：后台 Service Worker 校验代理请求的域名、协议、请求方式和超时上限。
-- **语音合成**：Web Speech API
-- **框架**：原生 JavaScript，无需依赖（MD5/SHA256 等亦为手写实现）
+使用 Node.js 22 或更高版本运行 `node --test`，无需网络或真实凭据。执行 `python scripts/package.py` 在 `dist/` 生成扩展 ZIP。浏览器回归和发布步骤见[发布指南](STORE_PUBLISH.md)，代码结构见[项目功能总结](项目功能总结.md)。
 
-## 📁 文件结构
+欢迎通过 [Issues](https://github.com/GoJerry/simple-translation-plugins/issues) 和 Pull Request 反馈或贡献。请附上浏览器版本、引擎、语言方向和已脱敏的报错，避免上传密钥或私人原文。
 
-```
-selection-translator/
-├── manifest.json      # 插件配置文件
-├── content.js         # 内容脚本（核心功能）
-├── styles.css         # 样式文件
-├── local-translate.js # Chrome 内置翻译和语言包准备
-├── siliconflow.js     # 硅基流动请求、模型选择和错误提示
-├── background.js      # 后台服务脚本
-├── popup.html         # 弹出窗口
-├── popup.js           # 弹出窗口脚本
-├── options.html       # 设置页面
-├── options.js         # 设置页面脚本
-├── icons/             # 图标文件夹
-│   ├── icon16.png
-│   ├── icon32.png
-│   ├── icon48.png
-│   └── icon128.png
-├── tests/             # 无需真实 Key 的回归测试
-└── README.md          # 说明文档
-```
-
-## 🔧 测试与维护
-
-使用 Node.js 22 或更高版本，在仓库根目录运行 `node --test`。无需安装依赖、联网或提供真实密钥。发布前还需在 Chrome 重新加载扩展，验证划词、语言互换、工具栏和引擎回退。参见[更新记录](CHANGELOG.md)。
-
-## 开发计划
-
-- [ ] 添加生词本功能
-- [x] 支持整页翻译
-- [ ] 添加更多翻译引擎
-- [ ] 支持 PDF 文件翻译
-- [x] 添加划词历史记录
-
-## 🤝 贡献指南
-
-欢迎提交 Issue 和 Pull Request！
-
-1. Fork 本仓库
-2. 创建你的特性分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交你的修改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送到分支 (`git push origin feature/AmazingFeature`)
-5. 打开一个 Pull Request
-
-## 📄 许可证
-
-本项目采用 [MIT](LICENSE) 许可证开源。
-
-## 🙏 致谢
-
-- 翻译服务由 Google Translate 和 MyMemory 提供
-- 图标设计灵感来自 Material Design
-
-## 📮 联系我们
-
-如有问题或建议，欢迎通过以下方式联系：
-
-- 提交 [GitHub Issue](../../issues)
-- 发送邮件至：jerryningmm@gmail.com
-
----
-
-**如果这个项目对你有帮助，请给个 ⭐ Star 支持一下！**
+[更新记录](CHANGELOG.md) · [MIT 许可证](LICENSE)

@@ -2,7 +2,7 @@
 const SiliconFlow = (() => {
   'use strict';
 
-  const DEFAULT_MODEL = 'tencent/Hunyuan-MT-7B';
+  const DEFAULT_MODEL = Catalog.engines.silicon.model;
   const LEGACY_MODEL = 'deepseek-ai/DeepSeek-V3';
 
   function apiError(response) {
@@ -38,22 +38,18 @@ const SiliconFlow = (() => {
           { role: 'system', content: `请将${source || '用户提供的文本'}翻译成${target}。只返回译文，保留原文段落和换行。` },
           { role: 'user', content: text }
         ];
-    const response = await chrome.runtime.sendMessage({
-      action: 'proxyFetch',
-      url: 'https://api.siliconflow.cn/v1/chat/completions',
-      options: {
-        method: 'POST',
-        redirect: 'error',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 4096 })
-      },
-      timeoutMs: 30000
-    });
+    const response = await ProviderHTTP.send('https://api.siliconflow.cn/v1/chat/completions', {
+      method: 'POST',
+      redirect: 'error',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 4096 })
+    }, 30000);
     if (!response) throw new Error('扩展后台无响应，请刷新页面后重试');
     if (response.error) {
       throw new Error(response.error === '请求超时' ? '硅基流动请求超时' : '无法连接硅基流动，请检查网络');
     }
     if (!response.ok || response.json?.error) throw apiError(response);
+    if (response.json?.choices?.[0]?.finish_reason === 'length') throw new Error('译文过长，请分段翻译');
     const content = response.json?.choices?.[0]?.message?.content;
     if (typeof content !== 'string' || !content.trim()) throw new Error('硅基流动未返回有效译文');
     return content.trim();
