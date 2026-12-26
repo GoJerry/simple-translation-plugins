@@ -1,5 +1,5 @@
 /**
- * 划词翻译 - 内容脚本 v1.4.4
+ * 划词翻译 - 内容脚本
  * 支持划词翻译、悬浮取词、右键翻译、翻译历史、截图 OCR、全文翻译
  */
 
@@ -15,7 +15,6 @@
   let currentSelection = '';
   let lastHoverText = '';
   let hoverTimer = null;
-  let currentTranslatedResult = null;
   let currentDetectedLang = '';
   let currentConfig = null;
 
@@ -27,9 +26,10 @@
     showIcon: true,
     theme: 'light',
     autoPlay: false,
-    maxLength: 5000,
+    maxTranslations: 5000,
+    primaryEngine: '',
+    showMultipleTranslations: true,
     engines: ['google'], // 默认启用的引擎列表
-    engineConfigs: {},   // 引擎API配置
     enableHistory: true,
     enableHover: true,
     hoverDelay: 300
@@ -51,6 +51,7 @@
 
   // 引擎显示名称映射
   const engineDisplayNames = {
+    'local': 'Chrome 本地翻译',
     'google': 'Google翻译',
     'mymemory': 'MyMemory',
     'libre': 'LibreTranslate',
@@ -66,12 +67,11 @@
     'volcengine': '火山引擎'
   };
 
-  // 引擎规范顺序（展示与调用顺序）：硅基流动排第三
-  const ENGINE_ORDER = ['google', 'mymemory', 'silicon', 'libre', 'lingva', 'baidu',
+  // 启用本地翻译时优先在设备上处理，显式选择的主引擎优先级更高。
+  const ENGINE_ORDER = ['local', 'google', 'mymemory', 'silicon', 'libre', 'lingva', 'baidu',
                         'youdao', 'tencent', 'aliyun', 'microsoft', 'deepl', 'openai', 'volcengine'];
   function sortEngines(list) {
-    const idx = (e) => { const i = ENGINE_ORDER.indexOf(e); return i === -1 ? ENGINE_ORDER.length : i; };
-    return [...list].sort((a, b) => idx(a) - idx(b));
+    return ENGINE_ORDER.filter(engine => list.includes(engine));
   }
 
   // 初始化
@@ -84,18 +84,12 @@
       const result = await chrome.storage.sync.get(defaultConfig);
       const config = { ...defaultConfig, ...result };
 
-      // 一次性迁移：旧默认模型 DeepSeek-V2.5 已被硅基流动下线（HTTP 403 Model disabled）
-      const oldModel = 'deepseek-ai/DeepSeek-V2.5';
-      const cfgs = config.engineConfigs || {};
-      if (cfgs['silicon-model'] === oldModel) {
-        cfgs['silicon-model'] = 'deepseek-ai/DeepSeek-V3';
-        config.engineConfigs = cfgs;
-        try { await chrome.storage.sync.set({ engineConfigs: cfgs }); } catch (e) {}
-        console.log('[Selection Translator] 已将硅基流动模型从 DeepSeek-V2.5（已下线）迁移为 DeepSeek-V3');
-      }
+      const engines = sortEngines(config.engines);
+      if (!engines.includes(config.primaryEngine)) config.primaryEngine = engines[0] || 'google';
+      config.engines = [config.primaryEngine, ...engines.filter(e => e !== config.primaryEngine)];
       return config;
     } catch (e) {
-      return defaultConfig;
+      return { ...defaultConfig, primaryEngine: defaultConfig.engines[0] };
     }
   }
 
@@ -132,6 +126,7 @@
     if (text.length > maxLen) text = text.substring(0, maxLen);
 
     const engines = {
+      local: LocalTranslate.translate,
       google: googleTranslate,
       mymemory: myMemoryTranslate,
       libre: libreTranslate,
@@ -151,24 +146,24 @@
     try {
       return await primary(text, from, to);
     } catch (e) {
-      console.log(`[ST] Engine ${engine} failed:`, e.message);
       // 编排层已按引擎逐个调用时不再内层回退：直接抛出该引擎自己的
       // 错误，由调用方在其展示位显示错误和重试按钮
       if (options && options.fallback === false) throw e;
       // 主引擎失败，尝试其他启用的引擎
       const config = await getConfig();
-      const enabledEngines = sortEngines(config.engines || ['google']);
+      const enabledEngines = config.engines;
+      const errors = [e.message];
       for (const name of enabledEngines) {
         if (name === engine || !engines[name]) continue;
         try { 
-          return await engines[name](text, from, to); 
+          const result = await engines[name](text, from, to);
+          return { ...result, fallbackEngine: engineDisplayNames[name] };
         } catch (e2) { 
-          console.log(`[ST] Fallback engine ${name} failed:`, e2.message);
-          continue; 
+          errors.push(e2.message);
         }
       }
+      throw new Error(errors.join('；'));
     }
-    throw new Error('所有翻译服务暂时不可用，请检查网络连接或API配置');
   }
 
   // 后台代发请求：绕过内容脚本 CORS，使用扩展 host 权限
@@ -197,7 +192,7 @@
     const tl = to === 'zh' ? 'zh-CN' : (to === 'zh-TW' ? 'zh-TW' : to);
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`;
     const resp = await proxyFetch(url, {}, 5000);
-    if (!resp.ok) throw new Error('Google 翻译请求失败');
+    if (!resp.ok) throw new Error(`Google 翻译暂不可用（HTTP ${resp.status}）`);
     const data = resp.json;
     let translatedText = '';
     if (data && data[0]) {
@@ -272,10 +267,8 @@
 
   // 获取引擎配置
   async function getEngineConfig(key) {
-    const config = await getConfig();
-    const value = config.engineConfigs?.[key] || '';
-    console.log(`[ST] getEngineConfig(${key}):`, value ? '已配置' : '未配置');
-    return value;
+    const { engineConfigs } = await chrome.storage.sync.get({ engineConfigs: {} });
+    return engineConfigs[key] || '';
   }
 
   // 百度翻译
@@ -431,61 +424,19 @@
     };
   }
 
-  // 硅基流动翻译（SiliconFlow，支持 DeepSeek/Qwen 等大模型）
   async function siliconTranslate(text, from, to) {
-    const key = await getEngineConfig('silicon-key');
-    // 默认使用当前在硅基流动可免费调用的 DeepSeek-V3；如不可用可在设置中更换
-    const model = await getEngineConfig('silicon-model') || 'deepseek-ai/DeepSeek-V3';
-    if (!key) throw new Error('硅基流动需要配置 API Key（在设置页填入）');
+    const { engineConfigs } = await chrome.storage.sync.get({ engineConfigs: {} });
+    return SiliconFlow.translate(engineConfigs, text, from, to, languages);
+  }
 
-    const langNames = {
-      'zh': '中文', 'zh-TW': '繁体中文', 'en': '英语', 'ja': '日语', 'ko': '韩语',
-      'fr': '法语', 'de': '德语', 'es': '西班牙语', 'ru': '俄语', 'it': '意大利语',
-      'pt': '葡萄牙语', 'ar': '阿拉伯语', 'th': '泰语', 'vi': '越南语', 'id': '印尼语',
-      'ms': '马来语', 'tr': '土耳其语', 'pl': '波兰语', 'nl': '荷兰语', 'sv': '瑞典语',
-      'hi': '印地语', 'uk': '乌克兰语', 'el': '希腊语', 'he': '希伯来语',
-      'fa': '波斯语', 'tl': '菲律宾语', 'fi': '芬兰语', 'da': '丹麦语',
-      'no': '挪威语', 'hu': '匈牙利语', 'ro': '罗马尼亚语', 'cs': '捷克语',
-      'sk': '斯洛伐克语', 'bg': '保加利亚语', 'hr': '克罗地亚语', 'sr': '塞尔维亚语',
-      'bn': '孟加拉语', 'ur': '乌尔都语', 'ta': '泰米尔语', 'sw': '斯瓦希里语'
-    };
-
-    const sourceLangName = langNames[from] || from;
-    const targetLangName = langNames[to] || to;
-
-    const resp = await proxyFetch('https://api.siliconflow.cn/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${key}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: model,
-        messages: [{
-          role: 'system',
-          content: `你是一个专业的翻译助手。请将用户提供的文本从${sourceLangName}翻译成${targetLangName}。只返回翻译结果，不要添加任何解释、注释或额外内容。保持原文的段落与换行格式。`
-        }, {
-          role: 'user',
-          content: text
-        }],
-        temperature: 0.3,
-        max_tokens: 4096
-      })
-    }, 30000);
-
-    if (!resp.ok) {
-      throw new Error(extractApiError(resp, '硅基流动请求失败'));
+  function renderTranslation(element, result) {
+    element.classList.remove('st-loading');
+    element.innerHTML = `<div class="st-translated-content">${escapeHtml(result.translatedText)}</div>`;
+    if (result.fallback || result.fallbackEngine) {
+      const hint = document.createElement('small');
+      hint.textContent = '已切换到 ' + (result.fallback ? '硅基流动 Hunyuan-MT-7B' : result.fallbackEngine);
+      element.appendChild(hint);
     }
-    const data = resp.json;
-    if (data.error) throw new Error(data.error.message);
-    if (!data.choices || !data.choices[0] || !data.choices[0].message) {
-      throw new Error('硅基流动返回格式异常');
-    }
-    return {
-      translatedText: data.choices[0].message.content.trim(),
-      detectedLang: from,
-      engine: '硅基流动'
-    };
   }
 
   // 火山引擎翻译
@@ -732,17 +683,13 @@
     if (icon) icon.remove();
   }
 
-  async function createPopup() {
+  function createPopup(config) {
     const popup = document.createElement('div');
     popup.id = 'st-translate-popup';
     
     // 获取启用的引擎列表
-    const config = await getConfig();
-    const enabledEngines = sortEngines(config.engines || ['google']);
+    const enabledEngines = config.engines;
     const primaryEngine = config.primaryEngine || enabledEngines[0] || 'google';
-    
-    console.log('[ST] createPopup - enabledEngines:', enabledEngines);
-    console.log('[ST] createPopup - primaryEngine:', primaryEngine);
     
     // 生成引擎选项HTML（用于主引擎选择）
     const engineOptions = enabledEngines.map(engine => 
@@ -751,10 +698,10 @@
     
     // 生成多翻译结果容器
     const multiResultsHtml = enabledEngines.map((engine, index) => `
-      <div class="st-translation-result ${engine === primaryEngine ? 'st-primary-result' : 'st-secondary-result'}" data-engine="${engine}" style="${index > 2 ? 'display:none;' : ''}">
+      <div class="st-translation-result ${engine === primaryEngine ? 'st-primary-result' : 'st-secondary-result'}" data-engine="${engine}" style="${index >= (config.showMultipleTranslations ? 3 : 1) ? 'display:none;' : ''}">
         <div class="st-engine-label">
           <span class="st-engine-name">${engineDisplayNames[engine] || engine}</span>
-          ${engine === primaryEngine ? '<span class="st-primary-badge">主</span>' : ''}
+          <span class="st-primary-badge" style="${engine === primaryEngine ? '' : 'display:none'}">主</span>
           <button class="st-engine-copy" title="复制该引擎译文" data-engine="${engine}" aria-label="复制译文">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
           </button>
@@ -766,7 +713,7 @@
       </div>
     `).join('');
     
-    const showMoreBtn = enabledEngines.length > 3 ? `
+    const showMoreBtn = config.showMultipleTranslations && enabledEngines.length > 3 ? `
       <button class="st-btn-show-more" data-expanded="false">
         <span>展开更多翻译 (${enabledEngines.length - 3})</span>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M6 9l6 6 6-6"/></svg>
@@ -844,7 +791,7 @@
     });
     popup.querySelector('.st-btn-swap').addEventListener('click', (e) => {
       e.stopPropagation();
-      swapLanguages();
+      swapLanguages(popup, config);
     });
     popup.querySelector('.st-btn-pin').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -878,14 +825,24 @@
     const engineSelect = popup.querySelector('.st-engine-select');
     engineSelect.addEventListener('change', async (e) => {
       const newEngine = e.target.value;
+      config.primaryEngine = newEngine;
       // 更新主引擎样式
       popup.querySelectorAll('.st-translation-result').forEach(el => {
         const isPrimary = el.dataset.engine === newEngine;
         el.classList.toggle('st-primary-result', isPrimary);
         el.classList.toggle('st-secondary-result', !isPrimary);
+        if (!config.showMultipleTranslations) el.style.display = isPrimary ? '' : 'none';
         const badge = el.querySelector('.st-primary-badge');
         if (badge) badge.style.display = isPrimary ? 'inline' : 'none';
       });
+      if (!config.showMultipleTranslations) {
+        translateCard(popup, config, newEngine);
+      } else {
+        const selected = popup.querySelector('.st-primary-result');
+        currentDetectedLang = selected.dataset.detected || config.currentSourceLang;
+        popup.querySelector('.st-lang-info').textContent =
+          `${languages[currentDetectedLang] || currentDetectedLang} → ${languages[config.currentTargetLang] || config.currentTargetLang}`;
+      }
       // 保存主引擎设置
       try {
         await chrome.storage.sync.set({ primaryEngine: newEngine });
@@ -916,9 +873,7 @@
         const card = retryBtn.closest('.st-translation-result');
         const textEl = card && card.querySelector('.st-engine-text');
         if (textEl && currentSelection) {
-          textEl.classList.add('st-loading');
-          textEl.innerHTML = '<div class="st-spinner"></div><span>重试中...</span>';
-          retryTranslate(engineName, textEl);
+          translateCard(popup, config, engineName);
         }
         return;
       }
@@ -938,71 +893,62 @@
     btn.classList.toggle('st-pinned', isPinned);
   }
 
-  // 单引擎重试
-  async function retryTranslate(engineName, textEl) {
+  // 单结果模式依次回退；多结果模式每个卡片只请求自己的引擎。
+  function translateCards(popup, config) {
+    const engines = config.showMultipleTranslations ? config.engines : [config.primaryEngine];
+    return Promise.all(engines.map(engine => translateCard(popup, config, engine)));
+  }
+
+  async function translateCard(popup, config, engine) {
+    const card = popup.querySelector(`.st-translation-result[data-engine="${engine}"]`);
+    const el = card.querySelector('.st-engine-text');
+    const text = currentSelection;
+    const from = config.currentSourceLang;
+    const to = config.currentTargetLang;
+    if (engine === config.primaryEngine) popup.querySelector('.st-lang-info').textContent = '';
+    el.classList.add('st-loading');
+    el.innerHTML = '<div class="st-spinner"></div><span>翻译中...</span>';
+    const spinner = el.firstElementChild;
+    // 关闭窗口、换词或交换语言后，忽略旧请求。
+    const isCurrent = () => translatePopup === popup && el.firstElementChild === spinner;
     try {
-      const cfg = currentConfig || {};
-      const from = cfg.currentSourceLang || 'auto';
-      const to = cfg.currentTargetLang || cfg.targetLang || 'zh';
-      const result = await translateText(currentSelection, from, to, engineName, { fallback: false });
-      textEl.classList.remove('st-loading');
-      textEl.innerHTML = `<div class="st-translated-content">${escapeHtml(result.translatedText)}</div>`;
+      const result = await translateText(text, from, to, engine, { fallback: !config.showMultipleTranslations });
+      if (!isCurrent()) return;
+      card.dataset.detected = result.detectedLang || from;
+      renderTranslation(el, result);
+      const content = el.querySelector('.st-translated-content');
+      content.lang = to;
+      content.addEventListener('click', () => {
+        navigator.clipboard.writeText(result.translatedText)
+          .then(() => showToast('已复制到剪贴板'), () => showToast('复制失败，请手动选择'));
+      });
+      if (engine !== config.primaryEngine) return;
+      currentDetectedLang = card.dataset.detected;
+      popup.querySelector('.st-lang-info').textContent =
+        `${languages[currentDetectedLang] || currentDetectedLang} → ${languages[to] || to}`;
+      if (config.enableHistory) {
+        chrome.runtime.sendMessage({
+          action: 'save-to-history',
+          data: { sourceText: text, translatedText: result.translatedText, sourceLang: currentDetectedLang, targetLang: to }
+        }).catch(() => {});
+      }
+      if (config.autoPlay) speak(result.translatedText, to);
     } catch (error) {
-      textEl.classList.remove('st-loading');
-      textEl.innerHTML = `<span class="st-error">${escapeHtml(error.message)}</span> <button class="st-retry" data-engine="${escapeHtml(engineName)}">重试</button>`;
+      if (!isCurrent()) return;
+      el.classList.remove('st-loading');
+      el.innerHTML = `<span class="st-error">${escapeHtml(error.message)}</span> <button class="st-retry" data-engine="${escapeHtml(engine)}">重试</button>`;
     }
   }
 
-  async function swapLanguages() {
-    if (!currentTranslatedResult || !translatePopup) return;
-    
-    const sourceText = translatePopup.querySelector('.st-source-text').textContent;
-    const currentSourceLang = currentConfig.currentSourceLang || 'auto';
-    const currentTargetLang = currentConfig.currentTargetLang || currentConfig.targetLang;
-    
-    // 互换语言
-    const newSourceLang = currentTargetLang;
-    const newTargetLang = currentSourceLang === 'auto' ? 'en' : currentSourceLang;
-    
-    console.log('[ST] Swapping languages:', currentSourceLang, '->', currentTargetLang, 'to', newSourceLang, '->', newTargetLang);
-    
-    // 更新源文本显示
-    const primaryResultEl = translatePopup.querySelector('.st-translation-result.st-primary-result .st-engine-text .st-translated-content');
-    if (primaryResultEl) {
-      const translatedText = primaryResultEl.textContent;
-      translatePopup.querySelector('.st-source-text').textContent = translatedText;
-      
-      // 清空所有翻译结果并重新翻译
-      translatePopup.querySelectorAll('.st-translation-result').forEach(el => {
-        const textEl = el.querySelector('.st-engine-text');
-        textEl.innerHTML = '<div class="st-loading"><div class="st-spinner"></div><span>翻译中...</span></div>';
-      });
-      
-      // 使用互换后的语言重新翻译
-      const enabledEngines = sortEngines(currentConfig.engines || ['google']);
-      const primaryEngine = currentConfig.primaryEngine || enabledEngines[0] || 'google';
-      
-      enabledEngines.forEach(async (engineName) => {
-        const resultEl = translatePopup.querySelector(`.st-translation-result[data-engine="${engineName}"] .st-engine-text`);
-        if (!resultEl) return;
-        
-        try {
-          const result = await translateText(translatedText, newSourceLang, newTargetLang, engineName, { fallback: false });
-          resultEl.innerHTML = `<div class="st-translated-content">${escapeHtml(result.translatedText)}</div>`;
-          
-          if (engineName === primaryEngine) {
-            currentDetectedLang = result.detectedLang;
-            currentTranslatedResult = result;
-            currentConfig.currentSourceLang = newSourceLang;
-            currentConfig.currentTargetLang = newTargetLang;
-            translatePopup.querySelector('.st-lang-info').textContent = 
-              `${languages[result.detectedLang] || result.detectedLang} → ${languages[newTargetLang]}`;
-          }
-        } catch (error) {
-          resultEl.innerHTML = `<span class="st-error">${escapeHtml(error.message)}</span> <button class="st-retry" data-engine="${escapeHtml(engineName)}">重试</button>`;
-        }
-      });
-    }
+  function swapLanguages(popup, config) {
+    const translated = popup.querySelector('.st-primary-result .st-translated-content')?.textContent;
+    if (!translated) return;
+    const from = config.currentSourceLang === 'auto' ? currentDetectedLang : config.currentSourceLang;
+    config.currentSourceLang = config.currentTargetLang;
+    config.currentTargetLang = from && from !== 'auto' ? from : 'en';
+    currentSelection = translated;
+    popup.querySelector('.st-source-text').textContent = translated;
+    translateCards(popup, config);
   }
 
   // ==================== 核心逻辑 ====================
@@ -1011,7 +957,7 @@
     hidePopup();
     const config = await getConfig();
     currentConfig = config;
-    const popup = await createPopup();
+    const popup = createPopup(config);
 
     const scrollX = window.pageXOffset || document.documentElement.scrollLeft;
     const scrollY = window.pageYOffset || document.documentElement.scrollTop;
@@ -1034,79 +980,11 @@
     currentSelection = text;
     isPinned = false;
 
-    const langInfo = popup.querySelector('.st-lang-info');
-    const enabledEngines = sortEngines(config.engines || ['google']);
-    const primaryEngine = config.primaryEngine || enabledEngines[0] || 'google';
-    
-    // 智能语言检测：如果源语言是auto，检测文本是否为中文
-    let sourceLang = config.sourceLang;
-    let targetLang = config.targetLang;
-    
-    // 检测文本是否主要是中文
-    const chineseRegex = /[\u4e00-\u9fa5]/;
-    const isChinese = chineseRegex.test(text);
-    
-    if (sourceLang === 'auto' && isChinese) {
-      // 如果文本是中文，默认翻译成英文
-      sourceLang = 'zh';
-      targetLang = 'en';
-      console.log('[ST] Detected Chinese text, translating to English');
-    } else if (sourceLang === 'auto' && !isChinese) {
-      // 如果不是中文，按用户设置的目标语言翻译
-      targetLang = config.targetLang;
-    }
-    
-    // 存储所有翻译结果
-    const allResults = [];
-    let primaryResult = null;
-
-    // 同时启动所有引擎的翻译
-    const translationPromises = enabledEngines.map(async (engineName) => {
-      const resultEl = popup.querySelector(`.st-translation-result[data-engine="${engineName}"] .st-engine-text`);
-      if (!resultEl) return;
-      
-      try {
-        const result = await translateText(text, sourceLang, targetLang, engineName, { fallback: false });
-        resultEl.classList.remove('st-loading');
-        resultEl.innerHTML = `<div class="st-translated-content">${escapeHtml(result.translatedText)}</div>`;
-        
-        // 添加点击复制功能
-        resultEl.addEventListener('click', () => {
-          navigator.clipboard.writeText(result.translatedText);
-          showToast('已复制到剪贴板');
-        });
-        
-        allResults.push({ engine: engineName, ...result });
-        
-        if (engineName === primaryEngine) {
-          primaryResult = result;
-          currentDetectedLang = result.detectedLang;
-          currentTranslatedResult = result;
-          // 更新当前配置的语言设置，用于互换语言功能
-          currentConfig.currentSourceLang = sourceLang;
-          currentConfig.currentTargetLang = targetLang;
-          langInfo.textContent = `检测：${languages[result.detectedLang] || result.detectedLang} → ${languages[targetLang] || targetLang}`;
-          
-          // 保存到历史（只保存主引擎结果）
-          if (config.enableHistory) {
-            try {
-              chrome.runtime.sendMessage({
-                action: 'save-to-history',
-                data: { sourceText: text, translatedText: result.translatedText, sourceLang: result.detectedLang, targetLang: config.targetLang }
-              });
-            } catch (e) {}
-          }
-          
-          if (config.autoPlay) speak(result.translatedText, config.targetLang);
-        }
-      } catch (error) {
-        resultEl.classList.remove('st-loading');
-        resultEl.innerHTML = `<span class="st-error">${escapeHtml(error.message)}</span> <button class="st-retry" data-engine="${escapeHtml(engineName)}">重试</button>`;
-      }
-    });
-
-    // 等待所有翻译完成
-    await Promise.allSettled(translationPromises);
+    const reverse = config.sourceLang === 'auto' && config.targetLang === 'zh' && /[\u4e00-\u9fff]/.test(text);
+    config.currentSourceLang = reverse ? 'zh' : config.sourceLang;
+    config.currentTargetLang = reverse ? 'en' : config.targetLang;
+    currentDetectedLang = config.currentSourceLang;
+    await translateCards(popup, config);
   }
 
   // HTML转义函数
@@ -1392,7 +1270,7 @@
     let targetLang = config.targetLang;
     const sampleText = mainContent.slice(0, 3).join(' ');
     const chineseRegex = /[\u4e00-\u9fa5]/;
-    if (sourceLang === 'auto' && chineseRegex.test(sampleText)) {
+    if (sourceLang === 'auto' && targetLang === 'zh' && chineseRegex.test(sampleText)) {
       sourceLang = 'zh';
       targetLang = 'en';
     }
@@ -1511,7 +1389,6 @@
     if (translatePopup && !isPinned) {
       translatePopup.remove();
       translatePopup = null;
-      currentTranslatedResult = null;
     }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
   }
@@ -1520,7 +1397,6 @@
     if (translatePopup) {
       translatePopup.remove();
       translatePopup = null;
-      currentTranslatedResult = null;
       isPinned = false;
     }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
@@ -1540,8 +1416,8 @@
   }
 
   function speakTranslatedText() {
-    const text = translatePopup?.querySelector('.st-translated-text')?.textContent;
-    if (text && currentConfig) speak(text, currentConfig.targetLang);
+    const text = translatePopup?.querySelector('.st-primary-result .st-translated-content')?.textContent;
+    if (text && currentConfig) speak(text, currentConfig.currentTargetLang);
   }
 
   function speakSourceText() {
@@ -1588,11 +1464,12 @@
     return selection.getRangeAt(0).getBoundingClientRect();
   }
 
-  async function handleMouseUp(e) {
+  function handleMouseUp(e) {
+    // 图标的 click 会移除 DOM 节点，必须在延时读取选区前判断事件来源。
+    if (e.target.closest?.('#st-translate-icon, #st-translate-popup')) return;
     // 延迟执行，等待选区完成
     setTimeout(async () => {
       const text = getSelectedText();
-      console.log('[ST] MouseUp, selected text:', text?.substring(0, 50));
       
       if (!text || text.length < 1) { 
         removeTranslateIcon(); 
@@ -1605,14 +1482,7 @@
         return;
       }
       
-      // 如果点击在弹窗内，不处理
-      if (translatePopup && translatePopup.contains(e.target)) {
-        console.log('[ST] Click inside popup, ignoring');
-        return;
-      }
-
       const config = await getConfig();
-      currentConfig = config;
       const rect = getSelectionRect();
       
       console.log('[ST] Trigger mode:', config.triggerMode, 'Rect:', rect);
@@ -1623,7 +1493,6 @@
       }
 
       if (config.triggerMode === 'auto') {
-        console.log('[ST] Showing popup with text:', text.substring(0, 50));
         showPopup(rect, text);
       } else if (config.showIcon) {
         createTranslateIcon(rect, text);
@@ -1696,8 +1565,8 @@
       // 右键复制：先翻译再复制
       const text = request.text || getSelectedText();
       if (text) {
-        const config = currentConfig || defaultConfig;
-        translateText(text, config.sourceLang, config.targetLang, config.translationEngine)
+        getConfig()
+          .then(config => translateText(text, config.sourceLang, config.targetLang, config.primaryEngine || config.engines[0]))
           .then(result => navigator.clipboard.writeText(result.translatedText))
           .catch(() => {});
       }
@@ -1724,5 +1593,5 @@
 
   window.addEventListener('beforeunload', () => { forceHidePopup(); removeTranslateIcon(); });
 
-  console.log('[Selection Translator] v1.4.3 loaded');
+  console.log('[Selection Translator] v' + chrome.runtime.getManifest().version + ' loaded');
 })();

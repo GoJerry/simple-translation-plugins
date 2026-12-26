@@ -79,11 +79,11 @@
   <div class="container">
     <div class="header">
       <h1>🌐 划词翻译设置</h1>
-      <p>v1.4.4 - 自定义你的翻译体验</p>
+      <p>v1.4.5 - 自定义你的翻译体验</p>
     </div>
 
     <div class="info-box">
-      <p>💡 选中文字自动翻译 | 右键菜单快速操作 | Ctrl+Shift+T 快捷键翻译 | 悬浮取词</p>
+      <p>💡 选中文字自动翻译 | 右键菜单快速操作 | Ctrl+Shift+F 快捷键翻译 | 悬浮取词</p>
     </div>
 
     <div class="card">
@@ -199,6 +199,17 @@
           <!-- 免费引擎 -->
           <div class="engine-item">
             <label class="engine-checkbox">
+              <input type="checkbox" name="engine" value="local">
+              <span class="checkmark"></span>
+              <span class="engine-name">Chrome 本地翻译</span>
+              <span class="engine-tag free">离线</span>
+            </label>
+            <p class="desc">首次使用需下载 Chrome 语言包。自动检测适用于常见英文和中文，其他语言请指定源语言。只勾选本地翻译时，选中文本不会发给在线引擎。</p>
+            <button type="button" class="btn-secondary" id="prepareLocal">准备本地语言包</button>
+            <span id="localStatus" role="status"></span>
+          </div>
+          <div class="engine-item">
+            <label class="engine-checkbox">
               <input type="checkbox" name="engine" value="google" checked>
               <span class="checkmark"></span>
               <span class="engine-name">Google Translate</span>
@@ -222,7 +233,11 @@
             </label>
             <div class="engine-config" data-engine="silicon">
               <input type="password" placeholder="API Key" class="api-input" data-key="silicon-key">
-              <input type="text" placeholder="模型 (默认: deepseek-ai/DeepSeek-V3)" class="api-input" data-key="silicon-model" value="deepseek-ai/DeepSeek-V3">
+              <input type="text" aria-label="硅基流动模型" class="api-input" data-key="silicon-model">
+              <button type="button" class="btn-secondary" id="siliconDefault">使用默认模型</button>
+              <button type="button" class="btn-secondary" id="siliconTest">测试翻译</button>
+              <p class="desc">测试会用当前填写的密钥和模型翻译 apple，不会保存设置。自定义模型可能计费。</p>
+              <p id="siliconStatus" role="status"></p>
             </div>
           </div>
           <div class="engine-item">
@@ -356,10 +371,10 @@
         <p class="desc">勾选多个引擎可自动切换，免费引擎无需配置密钥</p>
         <div class="info-box" style="margin-top:16px;">
           <p style="font-weight:600;margin-bottom:8px;">💡 关于「免费可用」的翻译引擎</p>
-          <p>• <b>完全免费、无需密钥</b>：Google（gtx）、MyMemory、LibreTranslate、Lingva，安装后默认即可用，主引擎失败会自动切换到下一个。</p>
-          <p>• <b>硅基流动（SiliconFlow）</b>：在 <a href="https://cloud.siliconflow.cn" target="_blank" style="color:#07c160;">cloud.siliconflow.cn</a> 注册即送免费额度，填入 API Key（默认模型 deepseek-ai/DeepSeek-V3）。这是本项目推荐的大模型翻译方案。</p>
+          <p>• Google、MyMemory、LibreTranslate 和 Lingva 无需填写密钥，公开服务可能限流。Chrome 本地翻译需先准备语言包。</p>
+          <p>• <b>硅基流动（SiliconFlow）</b> 需要 API Key。模型留空时使用 Hunyuan-MT-7B。若出现 HTTP 402，请检查账户余额。价格和限额以<a href="https://www.siliconflow.cn/pricing" target="_blank" rel="noopener">官方说明</a>为准。</p>
           <p>• <b>其他密钥引擎</b>：DeepL 免费版、百度/有道/微软/OpenAI 等均提供免费试用额度，按各厂商文档申请后填入对应密钥即可。</p>
-          <p>• 所有网络请求统一由扩展后台代发，已规避浏览器跨域（CORS）限制，密钥仅保存在本地。</p>
+          <p>• 请求由扩展后台代发。密钥保存在浏览器扩展设置中，可能随浏览器账号同步。导出设置包含密钥，请勿分享。</p>
         </div>
       </div>
     </div>
@@ -379,7 +394,7 @@
           <label class="radio-item"><input type="checkbox" id="showMultipleTranslations" checked><span>同时显示多个引擎的翻译结果（最多3个）</span></label>
           <label class="radio-item"><input type="checkbox" id="autoCopy"><span>自动复制主翻译结果到剪贴板</span></label>
         </div>
-        <p class="desc">开启后，划词时会同时调用所有勾选的引擎进行翻译</p>
+        <p class="desc">开启后会同时请求所有勾选的引擎。关闭后优先使用主引擎，仅在失败时依次尝试其他勾选的引擎。</p>
       </div>
       <div class="form-group">
         <label>其他选项</label>
@@ -389,7 +404,7 @@
           <label class="radio-item"><input type="checkbox" id="enableHistory" checked><span>记录翻译历史</span></label>
           <label class="radio-item"><input type="checkbox" id="enableHover"><span>启用悬浮取词（鼠标悬停自动翻译）</span></label>
           <label class="radio-item"><input type="checkbox" id="enableContextMenu" checked><span>启用右键菜单</span></label>
-          <label class="radio-item"><input type="checkbox" id="enableShortcut" checked><span>启用快捷键（Ctrl+Shift+T）</span></label>
+          <label class="radio-item"><input type="checkbox" id="enableShortcut" checked><span>启用快捷键（Ctrl+Shift+F）</span></label>
         </div>
       </div>
       <div class="form-group">
@@ -472,10 +487,12 @@
     <button class="save-btn" id="saveBtn">保存设置</button>
 
     <div class="footer">
-      <p>划词翻译 v1.4.3 · <a href="https://github.com/GoJerry/simple-translation-plugins" target="_blank">GitHub</a> · 联系: jerryningmm@gmail.com</p>
+      <p>划词翻译 v1.4.5 · <a href="https://github.com/GoJerry/simple-translation-plugins" target="_blank">GitHub</a> · 联系: jerryningmm@gmail.com</p>
     </div>
   </div>
   <div class="toast" id="toast">设置已保存</div>
+  <script src="local-translate.js"></script>
+  <script src="siliconflow.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

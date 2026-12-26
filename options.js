@@ -20,12 +20,49 @@ document.addEventListener('DOMContentLoaded', function() {
     ocrKey: '' // 截图 OCR 密钥（留空则用免费体验额度）
   };
 
-  // 所有可用引擎
-  const availableEngines = [
-    'google', 'mymemory', 'libre', // 免费
-    'baidu', 'youdao', 'tencent', 'aliyun', 'microsoft',
-    'deepl', 'openai', 'silicon', 'volcengine' // 需密钥
-  ];
+  const siliconModel = document.querySelector('[data-key="silicon-model"]');
+  const siliconKey = document.querySelector('[data-key="silicon-key"]');
+  const siliconTest = document.getElementById('siliconTest');
+  const siliconStatus = document.getElementById('siliconStatus');
+  siliconModel.placeholder = '默认模型 ' + SiliconFlow.DEFAULT_MODEL;
+  document.getElementById('siliconDefault').addEventListener('click', () => {
+    siliconModel.value = '';
+    siliconStatus.textContent = '已选择默认模型，保存设置后生效。';
+  });
+  siliconTest.addEventListener('click', async () => {
+    const config = { 'silicon-key': siliconKey.value, 'silicon-model': siliconModel.value };
+    siliconTest.disabled = true;
+    siliconStatus.textContent = '正在测试…';
+    try {
+      const result = await SiliconFlow.translate(config, 'apple', 'en', 'zh',
+        { en: '英语', zh: '中文' }, { allowFallback: false });
+      siliconStatus.textContent = `测试成功 · apple → ${result.translatedText}`;
+    } catch (error) {
+      siliconStatus.textContent = error.message;
+    } finally {
+      siliconTest.disabled = false;
+    }
+  });
+
+  const prepareLocal = document.getElementById('prepareLocal');
+  const localStatus = document.getElementById('localStatus');
+  prepareLocal.addEventListener('click', async () => {
+    const to = document.getElementById('targetLang').value;
+    const from = document.getElementById('sourceLang').value;
+    const sample = from === 'zh' || (from === 'auto' && to === 'en') ? '苹果' : 'apple';
+    prepareLocal.disabled = true;
+    localStatus.textContent = '正在检查语言包…';
+    try {
+      const result = await LocalTranslate.translate(sample, from, to, progress => {
+        localStatus.textContent = `正在准备语言包 ${progress}%`;
+      });
+      localStatus.textContent = `语言包就绪 · ${sample} → ${result.translatedText}`;
+    } catch (error) {
+      localStatus.textContent = error.message;
+    } finally {
+      prepareLocal.disabled = false;
+    }
+  });
 
   // 引擎配置要求
   const engineConfigRequirements = {
@@ -119,6 +156,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
       // 加载引擎配置
       const engineConfigs = result.engineConfigs || {};
+      siliconModel.value = '';
+      siliconKey.value = '';
+      siliconStatus.textContent = '';
       Object.keys(engineConfigs).forEach(key => {
         const input = document.querySelector(`.api-input[data-key="${key}"]`);
         if (input) input.value = engineConfigs[key];
@@ -139,9 +179,8 @@ document.addEventListener('DOMContentLoaded', function() {
     // 收集引擎配置
     const engineConfigs = {};
     document.querySelectorAll('.api-input').forEach(input => {
-      if (input.value) {
-        engineConfigs[input.dataset.key] = input.value;
-      }
+      const value = input.dataset.key.startsWith('silicon-') ? input.value.trim() : input.value;
+      if (value) engineConfigs[input.dataset.key] = value;
     });
 
     const settings = {
@@ -171,6 +210,10 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     chrome.storage.sync.set(settings, function() { 
+      if (chrome.runtime.lastError) {
+        showToast('保存失败，请检查浏览器存储空间');
+        return;
+      }
       showToast('设置已保存'); 
       // 更新引擎标签
       updateEngineTags(settings.engineConfigs);

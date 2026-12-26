@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "划词翻译 - Selection Translator",
-  "version": "1.4.4",
-  "description": "免费的划词翻译工具，支持划词/截图OCR/网页全文翻译，内置 Google/MyMemory/LibreTranslate/Lingva 免费引擎与硅基流动大模型，无需密钥即可用",
+  "version": "1.4.5",
+  "description": "支持划词、截图 OCR 和网页全文翻译，可选 Chrome 本地翻译、Google、MyMemory、LibreTranslate、Lingva 和硅基流动等引擎。",
   "permissions": [
     "storage",
     "activeTab",
@@ -32,7 +32,7 @@
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "js": ["local-translate.js", "siliconflow.js", "content.js"],
       "css": ["styles.css"],
       "run_at": "document_end"
     }

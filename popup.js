@@ -1,5 +1,5 @@
 /**
- * 划词翻译 - 弹出窗口脚本 v1.4.4
+ * 划词翻译 - 弹出窗口脚本
  * 参考 DeepL / Google 翻译插件交互：语言互换、引擎选择、复制/朗读、自动翻译选中文本
  */
 
@@ -17,10 +17,11 @@ const LANGUAGES = [
 ];
 const LANG_NAME = Object.fromEntries(LANGUAGES);
 
-// ===== 引擎规范顺序（与 content.js ENGINE_ORDER 一致，硅基流动第三）=====
-const ENGINE_ORDER = ['google', 'mymemory', 'silicon', 'libre', 'lingva', 'baidu',
+// ===== 引擎顺序与 content.js 保持一致 =====
+const ENGINE_ORDER = ['local', 'google', 'mymemory', 'silicon', 'libre', 'lingva', 'baidu',
                       'youdao', 'tencent', 'aliyun', 'microsoft', 'deepl', 'openai', 'volcengine'];
 const ENGINE_NAMES = {
+  local: 'Chrome 本地翻译',
   'google': 'Google 翻译', 'mymemory': 'MyMemory', 'silicon': '硅基流动 (AI)',
   'libre': 'LibreTranslate', 'lingva': 'Lingva', 'baidu': '百度翻译',
   'youdao': '有道翻译', 'tencent': '腾讯翻译君', 'aliyun': '阿里翻译',
@@ -29,7 +30,7 @@ const ENGINE_NAMES = {
 // 弹窗内无法完成本地签名的引擎（需在网页划词中使用）
 const UNSUPPORTED_IN_POPUP = ['baidu', 'youdao', 'tencent', 'aliyun', 'volcengine'];
 // 免密钥引擎，可作回退
-const KEYLESS_ENGINES = ['google', 'mymemory', 'libre', 'lingva'];
+const KEYLESS_ENGINES = ['local', 'google', 'mymemory', 'libre', 'lingva'];
 
 document.addEventListener('DOMContentLoaded', function() {
   const inputText   = document.getElementById('inputText');
@@ -60,7 +61,7 @@ document.addEventListener('DOMContentLoaded', function() {
   targetLang.innerHTML = targetHtml;
 
   // 加载设置
-  chrome.storage.sync.get(['sourceLang', 'targetLang', 'engines', 'primaryEngine', 'engineConfigs'], function(result) {
+  const settingsReady = chrome.storage.sync.get(['sourceLang', 'targetLang', 'engines', 'primaryEngine', 'engineConfigs']).then(result => {
     if (result.sourceLang) sourceLang.value = result.sourceLang;
     if (result.targetLang) targetLang.value = result.targetLang;
     engineConfigs = result.engineConfigs || {};
@@ -69,8 +70,7 @@ document.addEventListener('DOMContentLoaded', function() {
   });
 
   function sortEngines(list) {
-    const idx = (e) => { const i = ENGINE_ORDER.indexOf(e); return i === -1 ? ENGINE_ORDER.length : i; };
-    return [...list].sort((a, b) => idx(a) - idx(b));
+    return ENGINE_ORDER.filter(engine => list.includes(engine));
   }
 
   function isConfigured(engine) {
@@ -130,10 +130,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ===== 交换语言 =====
   swapBtn.addEventListener('click', function() {
-    const s = sourceLang.value, t = targetLang.value;
+    const s = sourceLang.value, t = lastResult?.to || targetLang.value;
     sourceLang.value = t;
     // 原来源是自动检测时，目标语言用上一次检测结果
-    targetLang.value = (s === 'auto') ? (lastResult?.detected || 'en') : s;
+    const detected = lastResult?.detected;
+    targetLang.value = s === 'auto' ? (detected && detected !== 'auto' ? detected : 'en') : s;
     chrome.storage.sync.set({ sourceLang: sourceLang.value, targetLang: targetLang.value });
     // 已有译文则按新方向重译
     if (lastResult && inputText.value.trim()) {
@@ -163,11 +164,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ===== 翻译主流程 =====
   async function doTranslate() {
+    await settingsReady;
     const text = inputText.value.trim();
-    if (!text) return;
+    if (!text || translateBtn.disabled) return;
 
     const from = sourceLang.value;
-    const to = targetLang.value;
+    const to = from === 'auto' && targetLang.value === 'zh' && /[\u4e00-\u9fff]/.test(text)
+      ? 'en' : targetLang.value;
     translateBtn.disabled = true;
     resultBox.className = 'result-text';
     resultBox.innerHTML = '<div class="loading-row"><div class="spinner"></div><span>翻译中…</span></div>';
@@ -177,12 +180,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const engine = engineSelect.value;
     // 首选引擎 → 其余已启用引擎依次回退
     const chain = [engine, ...enabledEngines.filter(e => e !== engine)];
-    let lastError = null;
+    const errors = [];
 
     for (const e of chain) {
       try {
         const result = await translateWith(e, text, from, to);
         lastResult = { text: result.translatedText, from, to, detected: result.detectedLang };
+        resultBox.lang = to;
         resultBox.textContent = result.translatedText;
         // 检测语言标签
         if (from === 'auto' && result.detectedLang && result.detectedLang !== 'auto') {
@@ -192,21 +196,26 @@ document.addEventListener('DOMContentLoaded', function() {
           resultMeta.style.display = 'flex';
           detectedChip.textContent = `${LANG_NAME[from] || from} → ${LANG_NAME[to] || to}`;
         }
+        if (result.fallback) {
+          detectedChip.textContent += ' · 已切换到 Hunyuan-MT-7B';
+        } else if (e !== engine || e === 'local') {
+          detectedChip.textContent += ' · ' + ENGINE_NAMES[e];
+        }
         translateBtn.disabled = false;
         return;
       } catch (err) {
-        lastError = err;
-        console.log(`[Popup] 引擎 ${e} 失败:`, err.message);
+        errors.push(err.message);
       }
     }
 
     resultBox.className = 'result-text error';
-    resultBox.textContent = `翻译失败：${lastError ? lastError.message : '未知错误'}`;
+    resultBox.textContent = `翻译失败：${errors.join('；') || '请先启用翻译引擎'}`;
     translateBtn.disabled = false;
   }
 
   async function translateWith(engine, text, from, to) {
     switch (engine) {
+      case 'local':     return LocalTranslate.translate(text, from, to);
       case 'google':    return await googleTranslate(text, from, to);
       case 'mymemory':  return await myMemoryTranslate(text, from, to);
       case 'libre':     return await libreTranslate(text, from, to);
@@ -249,11 +258,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ===== 各引擎实现 =====
   async function googleTranslate(text, from, to) {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${from}&tl=${to}&dt=t&q=${encodeURIComponent(text)}`;
-    const resp = await bgFetch(url);
-    if (!resp.ok || !resp.json) throw new Error(extractApiError(resp, 'Google 请求失败'));
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${from}&tl=${to === 'zh' ? 'zh-CN' : to}&dt=t&q=${encodeURIComponent(text)}`;
+    const resp = await bgFetch(url, {}, 5000);
+    if (!resp.ok || !resp.json) throw new Error(`Google 翻译暂不可用（HTTP ${resp.status}）`);
     let out = '';
     (resp.json[0] || []).forEach(item => { if (item[0]) out += item[0]; });
+    if (!out.trim()) throw new Error('Google 翻译无结果');
     return { translatedText: out, detectedLang: resp.json[2] || from };
   }
 
@@ -290,29 +300,8 @@ document.addEventListener('DOMContentLoaded', function() {
     throw lastErr || new Error('Lingva 所有实例均不可用');
   }
 
-  async function siliconTranslate(text, from, to) {
-    const key = cfg('silicon-key');
-    if (!key) throw new Error('硅基流动需要配置 API Key（设置 → 翻译引擎）');
-    const model = cfg('silicon-model') || 'deepseek-ai/DeepSeek-V3';
-    const s = from === 'auto' ? '自动检测的语言' : (LANG_NAME[from] || from);
-    const t = LANG_NAME[to] || to;
-    const resp = await bgFetch('https://api.siliconflow.cn/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: `你是一个专业的翻译助手。请将用户提供的文本从${s}翻译成${t}。只返回翻译结果，不要添加任何解释、注释或额外内容。保持原文的段落与换行格式。` },
-          { role: 'user', content: text }
-        ],
-        temperature: 0.3,
-        max_tokens: 4096
-      })
-    }, 30000);
-    if (!resp.ok) throw new Error(extractApiError(resp, '硅基流动请求失败'));
-    const d = resp.json;
-    if (!d.choices?.[0]?.message) throw new Error('硅基流动返回格式异常');
-    return { translatedText: d.choices[0].message.content.trim(), detectedLang: from };
+  function siliconTranslate(text, from, to) {
+    return SiliconFlow.translate(engineConfigs, text, from, to, LANG_NAME);
   }
 
   async function deeplTranslate(text, from, to) {
@@ -391,7 +380,7 @@ document.addEventListener('DOMContentLoaded', function() {
       target: { tabId: tabs[0].id },
       function: () => window.getSelection().toString().trim()
     }, (results) => {
-      if (results && results[0] && results[0].result) {
+      if (!chrome.runtime.lastError && results && results[0] && results[0].result) {
         inputText.value = results[0].result.slice(0, 5000);
         updateCharCount();
         doTranslate(); // 自动翻译
