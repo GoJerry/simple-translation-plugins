@@ -144,3 +144,9 @@
 @media(prefers-reduced-motion:reduce){
   #st-translate-popup,.st-spinner{animation:none}
 }
+
+/* The PDF host can show controls but cannot read the inner native viewer. */
+#st-open-document{all:initial;position:fixed;z-index:2147483645;right:22px;top:70px;display:flex;align-items:center;background:#087553;color:white;border-radius:20px;box-shadow:0 3px 12px #0029202e;overflow:hidden}
+#st-open-document button{all:unset;display:flex;align-items:center;gap:6px;height:34px;padding:0 10px 0 13px;font:600 13px "Segoe UI","Microsoft YaHei UI",sans-serif;color:white;cursor:pointer}
+#st-open-document button:last-child{padding:0 9px;border-left:1px solid #ffffff38}
+#st-open-document button:is(:hover,:focus-visible){background:#055b42}

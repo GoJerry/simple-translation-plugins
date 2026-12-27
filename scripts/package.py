@@ -1,4 +1,5 @@
 """Build an unpackable Chrome extension from the manifest's local dependencies."""
+import hashlib
 import json
 import re
 from html.parser import HTMLParser
@@ -27,7 +28,7 @@ def build():
     if not re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", version):
         raise ValueError("Invalid extension version")
     worker = manifest["background"]["service_worker"]
-    pages = [manifest["action"]["default_popup"], manifest["options_page"]]
+    pages = [manifest["action"]["default_popup"], manifest["options_page"], "reader.html"]
     files = {"manifest.json", "LICENSE", "PRIVACY.md", "README.md", "CHANGELOG.md", worker, *pages}
     files.update(manifest["icons"].values())
     files.update(manifest["action"]["default_icon"].values())
@@ -49,6 +50,22 @@ def build():
             raise ValueError("Unexpected file name: " + name)
         if not path.is_file() or path.resolve() != path:
             raise ValueError("Invalid extension file: " + name)
+
+    # Include only the prepared offline assets. Never zip node_modules or the whole vendor directory.
+    index = ROOT / "vendor" / "assets.json"
+    if not index.is_file():
+        raise ValueError("Prepare document libraries with npm ci --omit=optional")
+    assets = json.loads(index.read_text(encoding="utf-8"))
+    required = {"build/pdf.min.mjs", "build/pdf.worker.min.mjs", "fflate.mjs", "LICENSE_pdfjs", "LICENSE_fflate"}
+    if not required.issubset(assets):
+        raise ValueError("Missing document runtime")
+    for name, digest in assets.items():
+        path = ROOT / "vendor" / name
+        if not re.fullmatch(r"(?:build/|cmaps/|standard_fonts/|wasm/)?[A-Za-z0-9_-][A-Za-z0-9._-]*", name):
+            raise ValueError("Unexpected document asset name")
+        if path.resolve() != path or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            raise ValueError("Stale document assets, run npm ci --omit=optional")
+        files.add("vendor/" + name)
 
     output = ROOT / "dist" / ("simple-translation-plugins-" + version + ".zip")
     output.parent.mkdir(exist_ok=True)

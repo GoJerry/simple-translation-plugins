@@ -30,7 +30,11 @@ summary{color:var(--brand)}
 footer{min-height:51px;color:var(--muted)}
 footer button{font-size:12px;padding:6px 2px;gap:5px}
 footer button:hover{color:var(--brand);background:transparent!important}
-footer .row{gap:15px}
+footer .row{gap:11px}
+#currentDoc{display:grid;grid-template-columns:auto 1fr auto;width:100%;text-align:left;gap:12px;padding:10px 14px;background:var(--tint);color:var(--brand);border:1px solid var(--soft);border-radius:12px;margin:0 0 12px}
+#currentDoc:hover{background:var(--soft)}
+#currentDoc strong{font-size:14px}
+#currentDoc small{display:block;color:var(--muted);font-size:12px}
 #historyView{height:442px}
 #historyView h2{font-weight:600;font-size:15px}
 #historyView .search{margin:10px 0 4px}
@@ -40,3 +44,5 @@ footer .row{gap:15px}
 .reuse span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}
 .reuse span:first-child{color:var(--muted);font-size:12px}
 #historyList p{padding:50px 8px;text-align:center;color:var(--muted)}
+#currentDoc:not([hidden]) ~ .input-wrap #inputText{height:66px}
+#currentDoc:not([hidden]) ~ .result #resultBox{min-height:48px;max-height:73px}

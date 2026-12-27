@@ -19,4 +19,12 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
+      - run: npm ci --omit=optional
       - run: node --test
+      - run: python3 scripts/package.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: selection-translator
+          path: dist/*.zip
+          if-no-files-found: error
+          compression-level: 0

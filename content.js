@@ -8,7 +8,8 @@
 
   const { languages, engines, codes } = Catalog;
   const svg = Icons.svg;
-  const getConfig = Catalog.load;
+  const reader = typeof DocumentReader === 'undefined' ? null : DocumentReader;
+  const getConfig = reader ? reader.preferences : Catalog.load;
   let translatePopup = null;
   let currentSelection = '';
   let currentDetectedLang = '';
@@ -16,7 +17,27 @@
   let hoverTimer, selectionTimer, popupObserver;
   let generation = 0;
   let preferences = null;
-  const refreshPreferences = () => getConfig().then(cfg => { preferences = cfg; }).catch(() => {});
+  const nativePdf = document.contentType === 'application/pdf';
+  const nativeFile = nativePdf || ['text/plain','application/json','text/markdown','text/csv',
+    'image/jpeg','image/png','image/webp','image/bmp'].includes(document.contentType);
+  let dismissed = false;
+  function offerDocument(cfg) {
+    if (!nativeFile || reader || !document.body || dismissed) return;
+    const existing = document.getElementById('st-open-document');
+    if (!cfg.enableFullPage) { existing?.remove(); return; }
+    if (existing) return;
+    const bar = document.createElement('div');
+    bar.id = 'st-open-document';
+    bar.setAttribute('translate','no');
+    bar.innerHTML = '<button type="button" title="在新标签页对照阅读">' + svg('mark',17) +
+      '对照翻译</button><button type="button" aria-label="隐藏文档入口" title="本页隐藏">' + svg('close',14) + '</button>';
+    bar.firstElementChild.onclick = event => {
+      if (event.isTrusted) chrome.runtime.sendMessage({action:'open-document'}).catch(() => showToast('请刷新页面后重试'));
+    };
+    bar.lastElementChild.onclick = () => { dismissed = true; bar.remove(); };
+    document.body.append(bar);
+  }
+  const refreshPreferences = () => getConfig().then(cfg => { preferences = cfg; offerDocument(cfg); }).catch(() => {});
   refreshPreferences();
   chrome.storage.onChanged?.addListener((changes, area) => {
     if (area === 'sync') refreshPreferences();
@@ -143,7 +164,7 @@
       updateCards();
       if (!cfg.showMultipleTranslations) translateCard(popup,cfg,next);
       else updateLanguageLabel(popup,cfg);
-      chrome.storage.sync.set({ primaryEngine:next }).catch(() => showToast('已临时切换，未能保存'));
+      if (!reader) chrome.storage.sync.set({ primaryEngine:next }).catch(() => showToast('已临时切换，未能保存'));
     };
     function updateCards() {
       popup.querySelectorAll('.st-translation-result').forEach(card => {
@@ -458,6 +479,7 @@
   async function translateFullPage() {
     const config = await getConfig();
     if (!config.enableFullPage) return;
+    if (nativeFile) { chrome.runtime.sendMessage({action:'open-document'}); return; }
     hidePopup(true);
     removeTranslateIcon();
     PageTranslation.start(config,useDark(config),showToast);
@@ -505,8 +527,9 @@
     if (selection.rangeCount === 0) return null;
     return selection.getRangeAt(0).getBoundingClientRect();
   }
-  const surfaces = '#st-translate-icon, #st-translate-popup, #st-page-tools, #st-screenshot-preview';
+  const surfaces = '#st-open-document, #st-translate-icon, #st-translate-popup, #st-page-tools, #st-screenshot-preview';
   function handleMouseUp(e) {
+    if (reader && !e.target.closest?.('#document')) return;
     if (e.target.closest?.(surfaces + ', input, textarea, [contenteditable=true]')) return;
     clearTimeout(selectionTimer);
     clearTimeout(hoverTimer);
@@ -524,6 +547,7 @@
   function handleMouseMove(e) {
     clearTimeout(hoverTimer);
     if (!preferences?.enableHover || !e.altKey || e.buttons || isPinned || getSelectedText()) return;
+    if (reader && !e.target.closest?.('#document')) return;
     if (e.target.closest?.(surfaces + ', input, textarea, [contenteditable=true]')) return;
     const x = e.clientX, y = e.clientY;
     hoverTimer = setTimeout(() => {
@@ -542,7 +566,13 @@
     removeTranslateIcon();
   }
 
+  let readerTab;
+  if (reader) chrome.tabs.getCurrent().then(tab => { readerTab = tab?.id; });
   chrome.runtime.onMessage.addListener((request, sender, respond) => {
+    if (reader) {
+      if (!readerTab || request.action !== 'reader-action' || readerTab !== request.tabId) return false;
+      request = {action:request.command};
+    }
     const text = request.text || getSelectedText();
     switch (request.action) {
       case 'context-translate':
@@ -570,6 +600,13 @@
     return false;
   });
 
+  if (reader) document.addEventListener('reader-reset', () => {
+    clearTimeout(selectionTimer);
+    clearTimeout(hoverTimer);
+    removeTranslateIcon();
+    forceHidePopup();
+    refreshPreferences();
+  });
   document.addEventListener('mouseup', handleMouseUp);
   document.addEventListener('mousemove', handleMouseMove);
   document.addEventListener('click', handleDocumentClick);

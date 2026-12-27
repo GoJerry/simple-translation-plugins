@@ -22,6 +22,8 @@
   $('settingsBtn').onclick = () => chrome.runtime.openOptionsPage();
   $('engineBtn').onclick = () => chrome.tabs.create({ url: chrome.runtime.getURL('options.html#engines') });
 
+  $('documentBtn').onclick = () => DocumentSource.open();
+
   function count() {
     $('charCount').textContent = input.value.length + ' / ' + cfg.maxTranslations;
     $('charCount').classList.toggle('error', input.value.length > cfg.maxTranslations);
@@ -136,7 +138,7 @@
         const response = await chrome.tabs.sendMessage(tab.id, { action });
         if (!response?.success) throw new Error();
         window.close();
-      } catch { toast('请先打开普通网页，或刷新已有页面'); }
+      } catch { toast('无法操作此页。文件请用「文档翻译」，网页请先刷新。'); }
     };
   }
 
@@ -191,15 +193,41 @@
 
   count();
   input.focus();
-  if (!cfg.autoSelection) return;
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const [selection] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id }, func: () => window.getSelection().toString().trim()
-    });
-    if (selection?.result && !revision && $('historyView').hidden) {
-      input.value = selection.result;
-      translate();
+  const [tab] = await chrome.tabs.query({ active:true, currentWindow:true });
+  if (!tab?.id) return;
+  const info = DocumentSource.describe(tab);
+  const pending = await chrome.runtime.sendMessage({ action:'take-selection', tabId:tab.id }).catch(() => null);
+  if (pending?.text && !revision) { input.value = pending.text; translate(); }
+  let probe;
+  if (!info.pdf && (info.remote || info.local)) {
+    try {
+      [probe] = await chrome.scripting.executeScript({
+        target:{ tabId:tab.id }, args:[cfg.autoSelection && !pending?.text],
+        func:read => ({
+          pdf:document.contentType === 'application/pdf' || !!document.querySelector('body > embed:only-child[type="application/pdf"]'),
+          type:document.contentType,
+          text:read ? window.getSelection()?.toString().trim() : ''
+        })
+      });
+    } catch { /* Restricted tabs still support manual import. */ }
+  }
+  const pdf = info.pdf || probe?.result?.pdf;
+  const type = DocumentSource.mime[probe?.result?.type];
+  const file = info.local || info.supported || pdf || (type && type !== 'html');
+  if (file || !tab.url || (info.remote && !probe)) {
+    const denied = info.local && !(await chrome.extension.isAllowedFileSchemeAccess());
+    $('docTitle').textContent = pdf ? '翻译当前 PDF' : file ? '翻译当前文件' : '打开文档翻译';
+    $('docHint').textContent = !tab.url || denied ? '选择本机文件，无需更改 Chrome 权限' : '保留原标签页 · 划词与双语对照';
+    $('currentDoc').hidden = false;
+    $('currentDoc').onclick = () => DocumentSource.open(tab.url ? tab.id : undefined);
+    if (file) {
+      if (pdf || !probe || type !== 'html') $('pageBtn').hidden = true;
+      if (pdf || !probe) $('captureBtn').hidden = true;
+      $('documentBtn').lastChild.textContent = '打开其他文件';
     }
-  } catch { /* Chrome internal pages have no injectable selection. Manual input still works. */ }
+  }
+  if (probe?.result?.text && !revision && $('historyView').hidden) {
+    input.value = probe.result.text;
+    translate();
+  }
 })();

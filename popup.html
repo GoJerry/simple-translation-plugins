@@ -15,6 +15,11 @@
     </div>
   </header>
   <main id="translateView">
+    <button id="currentDoc" hidden>
+      <span data-icon="page" data-size="20"></span>
+      <span><strong id="docTitle">打开文档翻译</strong><small id="docHint">划词翻译 · 双语对照</small></span>
+      <span data-icon="arrow" data-size="17"></span>
+    </button>
     <div class="languages">
       <select id="sourceLang" aria-label="源语言"></select>
       <button class="icon" id="swapBtn" title="互换语言" aria-label="互换语言" data-icon="swap"></button>
@@ -47,6 +52,7 @@
     <footer class="between">
       <div class="row">
         <button id="pageBtn"><span data-icon="page" data-size="15"></span>全文翻译</button>
+        <button id="documentBtn"><span data-icon="panel" data-size="15"></span>文档翻译</button>
         <button id="captureBtn"><span data-icon="capture" data-size="15"></span>截图翻译</button>
       </div>
       <button id="engineBtn">管理引擎<span data-icon="arrow" data-size="14"></span></button>
@@ -63,6 +69,7 @@
   <script src="translation.js"></script>
   <script src="icons.js"></script>
   <script src="ui.js"></script>
+  <script src="document-source.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

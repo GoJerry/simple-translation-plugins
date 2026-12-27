@@ -1,4 +1,4 @@
-importScripts('catalog.js', 'vault.js', 'baidu-sign.js', 'siliconflow.js', 'providers.js');
+importScripts('catalog.js', 'vault.js', 'baidu-sign.js', 'siliconflow.js', 'providers.js', 'document-source.js');
 
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   const config = await Catalog.load();
@@ -14,6 +14,12 @@ function createContextMenus(enabled = true) {
   // Respect the toggle on install and whenever preferences change.
   chrome.contextMenus.removeAll(function() {
     if (!enabled) return;
+    chrome.contextMenus.create({
+      id: 'translate-document',
+      title: '打开文档翻译',
+      contexts: ['page','frame','action'],
+      documentUrlPatterns: ['file:///*','http://*/*.pdf*','https://*/*.pdf*']
+    });
     // 主菜单
     chrome.contextMenus.create({
       id: 'selection-translator',
@@ -71,15 +77,43 @@ function createContextMenus(enabled = true) {
   });
 }
 
-// 监听右键菜单点击
+// Some built-in viewers expose only the context-menu selection. Hand it to the
+// toolbar in memory, scoped to one tab and a short-lived user action.
+const pendingSelections = new Map();
+async function translateSelection(tab,text) {
+  if (!text) return;
+  if (!DocumentSource.describe(tab).pdf) {
+    const reply = await chrome.tabs.sendMessage(tab.id,{action:'context-translate',text}).catch(() => null);
+    if (reply?.success) return;
+  }
+  if (!chrome.action.openPopup) return;
+  const entry = { text, until:Date.now() + 10000 };
+  pendingSelections.set(tab.id,entry);
+  const expire = () => {
+    if (pendingSelections.get(tab.id) === entry) pendingSelections.delete(tab.id);
+  };
+  setTimeout(expire,10000);
+  try { await chrome.action.openPopup({ windowId:tab.windowId }); } catch { expire(); }
+}
+
+// Extension pages do not receive tabs.sendMessage. Only the targeted reader
+// handles this signal, using its own selection (and its local-only choice).
+function readerAction(tab,command) {
+  if (tab.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('reader.html')) return false;
+  chrome.runtime.sendMessage({action:'reader-action',command,tabId:tab.id}).catch(() => {});
+  return true;
+}
+
 chrome.contextMenus.onClicked.addListener(function(info, tab) {
   if (!tab?.id) return;
+  if (['translate-selection','copy-translation','speak-selection'].includes(info.menuItemId) &&
+    readerAction(tab,info.menuItemId)) return;
   switch (info.menuItemId) {
+    case 'translate-document':
+      DocumentSource.open(tab.id);
+      break;
     case 'translate-selection':
-      chrome.tabs.sendMessage(tab.id, {
-        action: 'context-translate',
-        text: info.selectionText
-      }).catch(() => {});
+      translateSelection(tab,info.selectionText);
       break;
 
     case 'copy-translation':
@@ -127,6 +161,17 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return false;
   const fail = err => respond({ error: err?.message || '扩展后台异常' });
   switch (request.action) {
+    case 'open-document':
+      if (sender.frameId !== 0 || !sender.tab?.id) return false;
+      DocumentSource.open(sender.tab.id).then(() => respond({success:true}),fail);
+      break;
+    case 'take-selection': {
+      if (sender.url !== chrome.runtime.getURL('popup.html')) return false;
+      const entry = pendingSelections.get(request.tabId);
+      pendingSelections.delete(request.tabId);
+      respond({ text:entry?.until > Date.now() ? entry.text : '' });
+      return false;
+    }
     case 'translate-online':
       online(request, sender).then(respond, fail);
       break;
@@ -154,7 +199,9 @@ chrome.runtime.onMessage.addListener((request, sender, respond) => {
 chrome.commands.onCommand.addListener(async command => {
   if (command !== 'translate-selection' || !(await Catalog.load()).enableShortcut) return;
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id) chrome.tabs.sendMessage(tab.id, { action: 'translate-selection' }).catch(() => {});
+  if (!tab?.id || readerAction(tab,command)) return;
+  if (DocumentSource.describe(tab).pdf) DocumentSource.open(tab.id);
+  else chrome.tabs.sendMessage(tab.id, { action: 'translate-selection' }).catch(() => {});
 });
 
 async function handleOcr(request, sendResponse) {

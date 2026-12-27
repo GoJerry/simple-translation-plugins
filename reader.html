@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>文档翻译 · 划词翻译</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="page-translation.css">
+  <link rel="stylesheet" href="reader.css">
+</head>
+<body>
+  <header id="top" translate="no">
+    <div class="between bar">
+      <div class="row identity">
+        <span class="logo" data-icon="mark" data-size="21"></span>
+        <strong class="brand">文档翻译</strong>
+        <span id="fileType" hidden></span><span id="fileName" dir="auto"></span>
+      </div>
+      <div class="row">
+        <input hidden id="file" type="file" aria-label="选择文档">
+        <button class="secondary" id="open"><span data-icon="page" data-size="16"></span>打开文件</button>
+        <button class="icon" id="settings" title="翻译设置" aria-label="翻译设置" data-icon="settings"></button>
+      </div>
+    </div>
+    <div id="controls" hidden>
+      <div class="between bar">
+        <div class="row" id="position">
+          <button class="icon" id="prev" aria-label="上一页" title="上一页" data-icon="back"></button>
+          <input id="number" type="number" min="1" aria-label="页码" value="1">
+          <span class="hint" id="total"></span>
+          <button class="icon" id="next" aria-label="下一页" title="下一页" data-icon="arrow"></button>
+        </div>
+        <div class="row direction">
+          <select id="sourceLang" aria-label="源语言"></select>
+          <button class="icon" id="swap" aria-label="互换语言" title="互换语言" data-icon="swap"></button>
+          <select id="targetLang" aria-label="目标语言"></select>
+        </div>
+        <div class="row buttons">
+          <select id="engine" aria-label="文档翻译引擎"></select>
+          <button id="start" class="primary">全文翻译</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <section id="empty" aria-labelledby="heading">
+    <div id="drop">
+      <span id="symbol" data-icon="page" data-size="34"></span>
+      <h1 id="heading">打开文档，边读边译</h1>
+      <div id="message" role="status">拖入文件，或从电脑中选择。原文件不会被修改。</div>
+      <button id="choose" class="primary">选择文件<span data-icon="arrow" data-size="16"></span></button>
+      <div class="formats">PDF · Word · PowerPoint · Excel · OpenDocument<br>TXT · Markdown · CSV · HTML · 字幕 · 图片等，最大 50 MB</div>
+    </div>
+    <div class="privacy"><span data-icon="shield" data-size="17"></span>文件由浏览器解析。在线翻译会发送待译文字，图片识别需单独确认。</div>
+    <details id="access"><summary>怎样直接读取 Chrome 里的本地文件？</summary>
+      <div>如需直接读取本地地址，可在扩展详情中开启“允许访问文件网址”，再回到原标签页点击插件。手动选择或拖入文件无需开启此权限。</div>
+      <button id="permissions" class="secondary">查看扩展详情</button>
+    </details>
+  </section>
+  <div id="notice" hidden translate="no"><span id="progress" role="status"></span><span id="policy"></span></div>
+  <main class="article-content" id="document" hidden></main>
+  <dialog id="ocrDialog">
+    <h2>识别这张图片？</h2>
+    <div id="ocrNote"></div>
+    <form method="dialog" class="row"><button class="secondary" value="cancel">取消</button><button class="primary" value="confirm">发送并识别</button></form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <script src="catalog.js"></script>
+  <script src="local-translate.js"></script>
+  <script src="translation.js"></script>
+  <script src="icons.js"></script>
+  <script src="ui.js"></script>
+  <script src="document-source.js"></script>
+  <script src="document-formats.js"></script>
+  <script src="pdf-reader.js"></script>
+  <script src="page-translation.js"></script>
+  <script src="reader.js"></script>
+  <script src="content.js"></script>
+</body>
+</html>

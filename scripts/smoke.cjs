@@ -15,6 +15,7 @@ async function run() {
   const errors = [];
   const network = [];
   const requests = [];
+  const scans = [];
   let delayNextParagraph;
   ctx.setDefaultTimeout(15000);
   const shot = async (page, file, selector) => {
@@ -28,7 +29,10 @@ async function run() {
     await ctx.route('**/*', async route => {
       const req = route.request();
       const url = new URL(req.url());
-      if (url.protocol === 'chrome-extension:') return route.continue();
+      if (url.protocol === 'chrome-extension:' || (url.protocol === 'chrome:' && url.hostname === 'resources')) return route.continue();
+      if (url.hostname === 'selection.test' && url.pathname === '/sample.pdf') {
+        return route.fulfill({contentType:'application/pdf',body:require('./document-smoke.cjs').pdfFixture()});
+      }
       if (url.hostname === 'selection.test' && url.pathname === '/long') {
         const scrollStyle = url.search ? 'height:580px;overflow-y:auto' : '';
         const paragraphs = Array.from({length:32},(_, i) =>
@@ -46,6 +50,11 @@ async function run() {
           '<!doctype html><meta charset="utf-8"><style>body{font:23px system-ui;margin:95px;background:#f6f5ee}' +
           'button{color:red;padding:30px}select{font-size:36px}</style><p>documentation</p><p>computer</p><p hidden>hidden draft</p><p contenteditable>unsaved draft</p>'});
       }
+      if (url.hostname === 'api.ocr.space') {
+        const image = new URLSearchParams(req.postData()).get('base64Image');
+        scans.push(image?.startsWith('data:image/jpeg;base64,'));
+        return route.fulfill({json:{ParsedResults:[{ParsedText:'Recognized text'}]}});
+      }
       network.push(url.hostname);
       if (url.hostname === 'api.siliconflow.cn') return route.fulfill({status:402, json:{message:'Insufficient balance'}});
       if (url.hostname === 'open.bigmodel.cn') {
@@ -58,7 +67,12 @@ async function run() {
           delay.started();
           await delay.wait;
         }
-        const content = /^Chapter /.test(word) ? '穿过山谷的步道沿着河岸延伸。雨停后，我们在桥边歇了一会儿，听远处的鸟鸣。' : { documentation:'文档', '文档':'document', document:'文档', apple:'苹果' }[word] || '译文';
+        const content = /^Chapter /.test(word) ? '穿过山谷的步道沿着河岸延伸。雨停后，我们在桥边歇了一会儿，听远处的鸟鸣。' : {
+          documentation:'文档', Documentation:'文档', '文档':'document', document:'文档', apple:'苹果',
+          Translation:'翻译', 'We took a walk along the river after lunch.':'午饭后，我们沿着河边散步。',
+          'A quiet reading room is on the first floor.':'一楼有一间安静的阅览室。',
+          'The library opens at nine every morning.':'图书馆每天早上九点开门。'
+        }[word] || '译文';
         return route.fulfill({json:{ choices:[{message:{content}}] }});
       }
       return route.abort();
@@ -283,6 +297,7 @@ async function run() {
     assert.equal(await opts.locator('#enginePrimary').inputValue(),'silicon');
     console.log('PASS privacy-safe preferences export and staged import with cancel');
 
+    await require('./document-smoke.cjs').documents({ctx,ext,network,shot,scans});
     await opts.locator('nav [href="#general"]').click();
     await opts.locator('#localOnly').click();
     await opts.locator('#saveBtn').click();

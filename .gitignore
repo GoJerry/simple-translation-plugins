@@ -1,5 +1,6 @@
 # 依赖
 node_modules/
+/vendor/
 
 # 构建输出
 dist/
@@ -26,4 +27,3 @@ Thumbs.db
 # 打包文件
 *.zip
 *.crx
-

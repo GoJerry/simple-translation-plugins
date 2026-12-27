@@ -1,0 +1,12 @@
+{
+  "name": "simple-translation-plugins",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/vendor.cjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438"
+  }
+}
