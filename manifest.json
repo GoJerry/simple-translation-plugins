@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "划词翻译 - Selection Translator",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "支持划词、截图和全文翻译。可使用 Chrome 本地语言包，或接入智谱 GLM、微软翻译、Gemini、通义千问、DeepSeek 等引擎。",
   "permissions": [
     "storage",

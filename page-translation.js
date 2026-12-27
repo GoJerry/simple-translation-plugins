@@ -28,6 +28,9 @@ const PageTranslation = (() => {
     return document.scrollingElement;
   }
 
+  // Chrome rounds scrolling to physical pixels. Carry only the fraction left from
+  // our own previous edit. Discard it as soon as the user scrolls or layout changes.
+  const positions = new WeakMap();
   // Measure at the instant we insert/remove a translation, never at request start.
   // Chrome may have anchored the page already. Only compensate the remaining difference.
   function keepPosition(near, edit) {
@@ -48,10 +51,17 @@ const PageTranslation = (() => {
     const root = scroller(anchor);
     const y = anchor.getBoundingClientRect().top;
     const preserve = root && root.scrollTop > 1;
+    const previous = positions.get(anchor);
+    const target = preserve && previous?.root === root && previous.scroll === root.scrollTop &&
+      Math.abs(previous.actual - y) < 0.01 ? previous.target : y;
     edit();
+    positions.delete(anchor);
     if (preserve && anchor.isConnected) {
-      const delta = anchor.getBoundingClientRect().top - y;
-      if (Math.abs(delta) >= 1) root.scrollBy({ top:delta, behavior:'instant' });
+      const delta = anchor.getBoundingClientRect().top - target;
+      if (Math.abs(delta) < 0.01) return;
+      root.scrollBy({ top:delta, behavior:'instant' });
+      const actual = anchor.getBoundingClientRect().top;
+      if (Math.abs(actual - target) < 1) positions.set(anchor,{ root,scroll:root.scrollTop,actual,target });
     }
   }
 
@@ -375,7 +385,7 @@ const PageTranslation = (() => {
     window.addEventListener('pagehide',close);
   }
   return {
-    start, pieces,
+    start, pieces, keepPosition,
     running:() => Boolean(current),
     close:() => current?.close()
   };

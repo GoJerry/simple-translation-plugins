@@ -158,5 +158,43 @@ test('主引擎为本地时不发网络请求，硅基流动 402 后只尝试已
     assert.equal(requests.length, primaryEngine === 'local' ? 0 : 1);
   }
   assert.deepEqual(copied, ['文档', '文档']);
-  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ action:'translate-online', id:'silicon', text:'documentation', from:'auto', to:'zh' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ action:'translate-online', id:'silicon', text:'documentation', from:'auto', to:'zh', localReady:true }]);
+});
+
+test('本地回退跨划词、互换和阅读复用，超时后恢复，不覆盖设置和手动测试', async () => {
+  let now = 1, changed, available = true;
+  const calls = [];
+  const { Translation, Catalog } = vm.runInNewContext(read('catalog.js') + read('local-translate.js') +
+    read('translation.js') + '\n({ Translation, Catalog })', {
+    Date: { now: () => now },
+    Translator: {
+      availability: async () => available ? 'available' : 'unavailable',
+      create: async () => ({ translate: async word => word === '文档' ? 'document' : '文档', destroy() {} })
+    },
+    chrome: {
+      storage: { onChanged: { addListener(fn) { changed = fn; } } },
+      runtime: { sendMessage: async req => { calls.push(req); return { error:'硅基流动请求超时' }; } }
+    }
+  });
+  const cfg = Catalog.prefs({ engines:['silicon','local','glm'] });
+  const run = (from='en',to='zh',opts) => Translation.translate(cfg,from === 'en' ? 'documentation' : '文档',from,to,opts);
+  assert.equal((await run()).id,'local');
+  assert.equal(calls[0].localReady,true);
+  changed({translationHistory:{}});
+  assert.equal((await run('zh','en')).translatedText,'document');
+  assert.match((await run()).errors[0],/近期失败/);
+  assert.equal(calls.length,1);
+  assert.equal(cfg.primaryEngine,'silicon');
+  await assert.rejects(run('en','zh',{fallback:false}),/超时/);
+  assert.equal(calls[1].localReady,undefined);
+  now += 91000;
+  await run();
+  assert.equal(calls.length,3);
+  changed({providerOptions:{}});
+  await run();
+  assert.equal(calls.length,4);
+  available = false;
+  await assert.rejects(run(),/超时/);
+  assert.deepEqual(calls.slice(4).map(x=>x.id),['silicon','glm']);
+  assert.equal(calls[4].localReady,undefined);
 });

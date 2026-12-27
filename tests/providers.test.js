@@ -8,7 +8,7 @@ const worker = read('background.js');
 const loaded = [...worker.split('\n')[0].matchAll(/'([^']+\.js)'/g)].map(m => read(m[1])).join('\n');
 const success = { choices: [{ message: { content: '苹果' } }] };
 const plain = x => JSON.parse(JSON.stringify(x));
-function make(data = success, status = 200) {
+function make(data = success, status = 200, timer = setTimeout) {
   const calls = [];
   const sync = { primaryEngine: 'glm', engines: ['glm'], engineConfigs: { 'glm-key': 'old-secret', 'groq-key': 'private' } };
   const local = {};
@@ -25,7 +25,7 @@ function make(data = success, status = 200) {
   const run = vm.runInNewContext(loaded + '\n' + worker + read('translation.js') +
     '\n({ Catalog, Vault, Providers, ProviderHTTP, Translation, online })', {
     chrome, importScripts() {}, URL, URLSearchParams, AbortController, TextEncoder,
-    crypto:require('node:crypto').webcrypto, setTimeout, clearTimeout,
+    crypto:require('node:crypto').webcrypto, setTimeout:timer, clearTimeout,
     fetch:async (url, options) => {
       calls.push({url, options});
       return { ok:status===200, status, json:async () => data };
@@ -156,4 +156,19 @@ test('回退开关和已取消请求阻止多余调用，错误会保留在成�
   await assert.rejects(Translation.translate(cfg,'apple','auto','zh',{active:()=>false}),/取消/);
   await assert.rejects(Translation.translate(cfg,'x'.repeat(5001),'en','zh'),/上限/);
   assert.deepEqual(attempts,['glm','groq','glm']);
+});
+
+test('有本地后备的短查询缩短模型等待时间，单独测试和长文仍保留完整时限',async () => {
+  const timeouts = [];
+  const sys = make(success,200,(fn,delay) => { timeouts.push(delay); return setTimeout(fn,delay); });
+  for (const id of ['silicon','glm']) {
+    const req = { id,text:'apple',from:'en',to:'zh',localReady:true };
+    const cfg = { [id+'-key']:'test' };
+    await sys.Providers.translate(req,cfg);
+    await sys.Providers.translate({...req,text:'a'.repeat(160)},cfg);
+    await sys.Providers.translate({...req,text:'a'.repeat(1200)},cfg);
+    await sys.Providers.translate({...req,localReady:false},cfg);
+    await sys.Providers.translate(req,cfg,true);
+  }
+  assert.deepEqual(timeouts,[3500,7000,30000,30000,30000,3500,7000,30000,30000,30000]);
 });

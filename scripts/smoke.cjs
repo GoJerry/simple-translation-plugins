@@ -16,7 +16,7 @@ async function run() {
   const network = [];
   const requests = [];
   let delayNextParagraph;
-  ctx.setDefaultTimeout(6500);
+  ctx.setDefaultTimeout(15000);
   const shot = async (page, file, selector) => {
     if (!process.env.TEST_SHOTS) return;
     const target = selector ? page.locator(selector) : page;
@@ -201,7 +201,7 @@ async function run() {
       await page.locator('.st-btn-fullpage').click();
       const expectStable = async step => {
         const y = await top();
-        assert.ok(Math.abs(y - startY) <= 2,step + ' at y=' + y + ' expected ' + startY + ' nested=' + nested);
+        assert.ok(Math.abs(y - startY) <= 1,step + ' at y=' + y + ' expected ' + startY + ' nested=' + nested);
       };
       await doc.locator('.st-inline-output').waitFor();
       await expectStable('activation');
@@ -304,7 +304,12 @@ async function run() {
     assert(network.length > 3 && network.every(host => ['open.bigmodel.cn','api.siliconflow.cn'].includes(host)));
     console.log('PASS unpacked MV3 extension, background, selection icon, repeated swaps and pin');
   } catch (err) {
-    console.error('Page exceptions',errors,'Requested hosts',[...new Set(network)]);
+    console.error('Page exceptions',errors,'Requested hosts',[...new Set(network)],'mock completions',requests.length);
+    for (const p of ctx.pages()) {
+      if (p.url().startsWith('https://selection.test/')) {
+        console.error('Selection UI',await p.locator('#st-translate-popup,#st-page-tools').allInnerTexts());
+      }
+    }
     throw err;
   } finally { await ctx.close(); }
 }

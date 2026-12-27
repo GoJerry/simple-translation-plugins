@@ -69,7 +69,7 @@ const Providers = (() => {
     if (!json) throw new Error('服务未返回有效数据');
     return json;
   }
-  async function chat(id, cfg, text, from, to) {
+  async function chat(id, cfg, text, from, to, timeoutMs) {
     const model = cfg[id + '-model'] || Catalog.engines[id].model;
     if (!/^[a-zA-Z0-9_:/@.+-]{1,160}$/.test(model)) throw new Error('请检查模型 ID');
     let url = endpoints[id];
@@ -92,7 +92,7 @@ const Providers = (() => {
       body.thinking = { type: 'disabled' };
     }
     if (id === 'groq' && model.startsWith('openai/gpt-oss-')) body.reasoning_effort = 'low';
-    const data = await query(url, jsonPost(body, { Authorization: 'Bearer ' + cfg[id + '-key'] }), 30000);
+    const data = await query(url, jsonPost(body, { Authorization: 'Bearer ' + cfg[id + '-key'] }), timeoutMs);
     const choice = data.choices?.[0];
     if (choice?.finish_reason === 'length') throw new Error('译文过长，请分段翻译');
     return { translatedText: choice?.message?.content, detectedLang: from, model };
@@ -182,7 +182,7 @@ const Providers = (() => {
 
   const safeCode = code => /^\d{1,8}$/.test(String(code)) ? code : '请求失败';
 
-  async function translate({ id, text, from, to }, cfg, testing = false) {
+  async function translate({ id, text, from, to, localReady }, cfg, testing = false) {
     if (!Catalog.ids.includes(id) || id === 'local' ||
         !Catalog.codes.includes(to) || !(from === 'auto' || Catalog.codes.includes(from))) {
       throw new Error('请选择支持的引擎和语言');
@@ -190,9 +190,12 @@ const Providers = (() => {
     if (typeof text !== 'string' || !text.trim() || text.length > 10000) throw new Error('检查原文长度');
     const spec = Catalog.engines[id];
     if (spec.required.some(field => !cfg[field]?.trim())) throw new Error('请在设置中补充密钥或应用 ID');
+    // Abort slow model fetches early only if the next enabled provider is an installed local pack.
+    const timeoutMs = !testing && localReady === true && text.length <= 800
+      ? (text.length <= 80 ? 3500 : 7000) : 30000;
     let result;
-    if (id === 'silicon') result = await SiliconFlow.translate(cfg, text, from, to, Catalog.languages, { allowFallback: !testing });
-    else if (spec.group === 'ai') result = await chat(id, cfg, text, from, to);
+    if (id === 'silicon') result = await SiliconFlow.translate(cfg, text, from, to, Catalog.languages, { allowFallback: !testing, timeoutMs });
+    else if (spec.group === 'ai') result = await chat(id, cfg, text, from, to, timeoutMs);
     else if (spec.group === 'public') result = await publicTranslate(id, text, from, to);
     else result = await dedicated(id, cfg, text, from, to);
     if (typeof result.translatedText !== 'string' || !result.translatedText.trim()) {

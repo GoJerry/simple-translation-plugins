@@ -30,7 +30,7 @@ const SiliconFlow = (() => {
     return error;
   }
 
-  async function request(key, model, text, source, target) {
+  async function request(key, model, text, source, target, timeoutMs) {
     // 混元翻译使用单条 user 消息，其他对话模型继续使用独立的系统提示。
     const messages = model === DEFAULT_MODEL
       ? [{ role: 'user', content: `把下面的文本翻译成${target}，不要额外解释。\n\n${text}` }]
@@ -43,7 +43,7 @@ const SiliconFlow = (() => {
       redirect: 'error',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages, temperature: 0.3, max_tokens: 4096 })
-    }, 30000);
+    }, timeoutMs);
     if (!response) throw new Error('扩展后台无响应，请刷新页面后重试');
     if (response.error) {
       throw new Error(response.error === '请求超时' ? '硅基流动请求超时' : '无法连接硅基流动，请检查网络');
@@ -55,7 +55,7 @@ const SiliconFlow = (() => {
     return content.trim();
   }
 
-  async function translate(config, text, from, to, languages, { allowFallback = true } = {}) {
+  async function translate(config, text, from, to, languages, { allowFallback = true, timeoutMs = 30000 } = {}) {
     const key = (config['silicon-key'] || '').trim();
     if (!key) throw new Error('请在设置中填写硅基流动 API Key');
     const source = from === 'auto' ? '' : (languages[from] || from);
@@ -65,12 +65,12 @@ const SiliconFlow = (() => {
     let model = allowFallback && preferred === 'deepseek-ai/DeepSeek-V2.5' ? DEFAULT_MODEL : preferred;
     let translatedText;
     try {
-      translatedText = await request(key, model, text, source, target);
+      translatedText = await request(key, model, text, source, target, timeoutMs);
     } catch (error) {
       // 仅旧默认 V3 明确下线时回退一次。欠费可能限制整个账户，换模型重试无益。
       if (!allowFallback || model !== LEGACY_MODEL || !error.canFallback) throw error;
       model = DEFAULT_MODEL;
-      translatedText = await request(key, model, text, source, target);
+      translatedText = await request(key, model, text, source, target, timeoutMs);
     }
     return { translatedText, detectedLang: from, engine: '硅基流动', model, fallback: model !== preferred };
   }
