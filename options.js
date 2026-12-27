@@ -13,7 +13,7 @@
     ['actionToggles','enableTTS','朗读按钮','使用浏览器语音朗读原文或译文。'],
     ['actionToggles','autoPlay','自动朗读译文','翻译完成后朗读主结果。'],
     ['actionToggles','enableHover','按住 Alt 悬停取词','按住 Alt 并停在单词上触发翻译，避免移动鼠标时重复请求。'],
-    ['extraToggles','enableFullPage','全文翻译','按段翻译正文，可切换双语、仅原文或仅译文。'],
+    ['extraToggles','enableFullPage','全文翻译','在网页原位置随阅读翻译，可切换原文、双语、译文，或手动译完全文。'],
     ['extraToggles','enableScreenshot','截图翻译','截取当前可见区域，确认后上传至 OCR.space。'],
     ['privacyToggles','enableHistory','保存翻译历史','仅在本设备保留最近 100 条记录，可从工具栏搜索。']
   ];

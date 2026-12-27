@@ -14,6 +14,8 @@ async function run() {
   });
   const errors = [];
   const network = [];
+  const requests = [];
+  let delayNextParagraph;
   ctx.setDefaultTimeout(6500);
   const shot = async (page, file, selector) => {
     if (!process.env.TEST_SHOTS) return;
@@ -27,6 +29,18 @@ async function run() {
       const req = route.request();
       const url = new URL(req.url());
       if (url.protocol === 'chrome-extension:') return route.continue();
+      if (url.hostname === 'selection.test' && url.pathname === '/long') {
+        const scrollStyle = url.search ? 'height:580px;overflow-y:auto' : '';
+        const paragraphs = Array.from({length:32},(_, i) =>
+          '<p id="p' + i + '">Chapter ' + i + '. The <a href="#trail">trail</a> through the valley follows the river bank. After the rain stopped, we took a break by the bridge and listened to the birds in the distance.</p>');
+        return route.fulfill({contentType:'text/html',body:
+          '<!doctype html><meta charset="utf-8"><style>body{margin:0;color:#243238;background:#fcfcfa;font:20px/1.7 Georgia,serif}' +
+          'main{max-width:720px;margin:auto;padding:0 40px;overflow-anchor:none;' + scrollStyle + '}' +
+          'header{position:sticky;top:0;padding:20px 64px;background:#fcfcfa;border-bottom:1px solid #ddd;color:#344a42;font:600 17px system-ui}' +
+          'p{margin:0 0 20px;padding:7px 0;scroll-margin-top:98px}a{color:#086454}</style>' +
+          '<header>Field notes &nbsp; / &nbsp; A walk along the river</header><main>' + paragraphs.join('') +
+          '<img alt="Sample" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></main>'});
+      }
       if (url.hostname === 'selection.test') {
         return route.fulfill({contentType:'text/html', body:
           '<!doctype html><meta charset="utf-8"><style>body{font:23px system-ui;margin:95px;background:#f6f5ee}' +
@@ -37,7 +51,14 @@ async function run() {
       if (url.hostname === 'open.bigmodel.cn') {
         const body = req.postDataJSON();
         const word = body.messages.at(-1).content;
-        const content = { documentation:'文档', '文档':'document', document:'文档', apple:'苹果' }[word] || '译文';
+        requests.push(word);
+        if (delayNextParagraph && /^Chapter /.test(word)) {
+          const delay = delayNextParagraph;
+          delayNextParagraph = null;
+          delay.started();
+          await delay.wait;
+        }
+        const content = /^Chapter /.test(word) ? '穿过山谷的步道沿着河岸延伸。雨停后，我们在桥边歇了一会儿，听远处的鸟鸣。' : { documentation:'文档', '文档':'document', document:'文档', apple:'苹果' }[word] || '译文';
         return route.fulfill({json:{ choices:[{message:{content}}] }});
       }
       return route.abort();
@@ -150,12 +171,97 @@ async function run() {
     console.log('PASS screenshot preview, reject scripted confirmation and cancel without upload');
     const beforePage = network.length;
     await page.locator('.st-btn-fullpage').click();
-    await page.locator('.st-fullpage-stats').filter({hasText:'已完成 2 段，失败 0 段'}).waitFor();
+    await page.locator('.st-reader-status').filter({hasText:'已完成 2/2'}).waitFor();
+    assert.equal(await page.locator('.st-inline-output').count(),2);
+    assert.match(await page.locator('.st-reader-status').innerText(),/智谱/);
+    assert.equal(await page.locator('#st-fullpage-overlay').count(),0);
+    await shot(page,'inline');
     assert.deepEqual(network.slice(beforePage),['api.siliconflow.cn','open.bigmodel.cn','open.bigmodel.cn']);
-    await page.locator('.st-btn-translated').click();
-    assert.equal(await page.locator('.st-fullpage-source').first().isVisible(),false);
-    await page.locator('.st-fullpage-close').click();
+    await page.locator('.st-reader-original').click();
+    assert.equal(await page.locator('.st-inline-output').first().isVisible(),false);
+    await page.locator('.st-reader-translated').click();
+    assert.equal(await page.locator('.st-inline-output').first().isVisible(),true);
+    await page.locator('.st-reader-close').click();
+    assert.equal(await page.locator('[data-st-reading], .st-inline-output').count(),0);
     console.log('PASS full page retains working fallback for subsequent paragraphs');
+
+    for (const nested of [false, true]) {
+      const doc = page.locator('#p16');
+      await page.goto('https://selection.test/long' + (nested ? '?pane=yes' : ''));
+      await doc.evaluate(el => {
+        window.savedLink = el.querySelector('a');
+        el.scrollIntoView({block:'start'});
+      });
+      const top = async () => Math.round((await doc.boundingBox()).y);
+      const startY = await top();
+      const countBefore = requests.length;
+      await doc.dblclick({position:{x:31,y:19}});
+      await page.locator('#st-translate-icon').click();
+      await page.locator('.st-translated-content').first().waitFor();
+      await page.locator('.st-btn-fullpage').click();
+      const expectStable = async step => {
+        const y = await top();
+        assert.ok(Math.abs(y - startY) <= 2,step + ' at y=' + y + ' expected ' + startY + ' nested=' + nested);
+      };
+      await doc.locator('.st-inline-output').waitFor();
+      await expectStable('activation');
+      assert(!requests.slice(countBefore).some(text=>text.startsWith('Chapter 1. ')));
+      await page.locator('.st-reader-fold').click();
+      assert.equal(await page.locator('.st-reader-close').isVisible(),false);
+      await page.locator('.st-reader-fold').click();
+      await page.locator('.st-reader-pause').click();
+      await page.locator('.st-reader-more').click();
+      await page.locator('.st-reader-all').click();
+      await page.locator('.st-reader-status').filter({hasText:'已完成 32/32'}).waitFor({timeout:25000});
+      await expectStable('translate above reading position');
+      assert.equal(await page.locator('.st-inline-output').count(),32);
+      assert.equal(await page.locator('main img').count(),1);
+      await page.locator('.st-reader-original').click();
+      await expectStable('original');
+      await page.locator('.st-reader-translated').click();
+      await expectStable('translation');
+      await page.locator('.st-reader-both').click();
+      await expectStable('bilingual');
+      if (!nested) await shot(page,'reading');
+      await page.locator('#p16').evaluate(el=>{
+        const item = document.createElement('p');
+        item.id = 'moreText';
+        item.textContent = 'A paragraph that the site adds when you keep scrolling.';
+        el.after(item);
+      });
+      await page.locator('#moreText .st-inline-output').waitFor();
+      await page.locator('#moreText').evaluate(el=>{el.textContent='Updated as you read.';});
+      await page.locator('#moreText .st-inline-output').waitFor();
+      assert.equal(await page.locator('#moreText .st-inline-output').count(),1);
+      await page.keyboard.press('Escape');
+      await page.locator('#st-page-tools').waitFor({state:'detached'});
+      assert.equal(await page.locator('.st-inline-output,[data-st-reading]').count(),0);
+      assert(await doc.evaluate(el=>el.querySelector('a')===window.savedLink));
+      await expectStable('exit');
+      const rootName = nested ? 'scrolling pane' : 'document';
+      console.log('PASS ' + rootName + ' viewport priority, scroll anchoring, mode switches, original links, live paragraphs and exit (' + startY + 'px -> ' + await top() + 'px)');
+    }
+
+    await page.goto('https://selection.test/long');
+    const appParagraph = page.locator('#p16');
+    await appParagraph.evaluate(el=>el.scrollIntoView());
+    await appParagraph.dblclick({position:{x:31,y:19}});
+    await page.locator('#st-translate-icon').click();
+    await page.locator('.st-translated-content').first().waitFor();
+    let started, release;
+    const start = new Promise(resolve=>{started=resolve;});
+    delayNextParagraph = {started,wait:new Promise(resolve=>{release=resolve;})};
+    await page.locator('.st-btn-fullpage').click();
+    await start;
+    const next = page.locator('#p25');
+    await next.evaluate(el=>el.scrollIntoView());
+    const y = (await next.boundingBox()).y;
+    release();
+    await next.locator('.st-inline-output').waitFor();
+    assert.ok(Math.abs((await next.boundingBox()).y - y) < 2);
+    await page.locator('.st-reader-close').click();
+    assert.ok(Math.abs((await next.boundingBox()).y - y) < 2);
+    console.log('PASS late response above the viewport keeps the newly scrolled paragraph in place');
 
     await opts.setViewportSize({width:1240,height:900});
     await opts.locator('nav [href="#privacy"]').click();
@@ -198,7 +304,7 @@ async function run() {
     assert(network.length > 3 && network.every(host => ['open.bigmodel.cn','api.siliconflow.cn'].includes(host)));
     console.log('PASS unpacked MV3 extension, background, selection icon, repeated swaps and pin');
   } catch (err) {
-    console.error('Page exceptions',errors,'Requested hosts',network);
+    console.error('Page exceptions',errors,'Requested hosts',[...new Set(network)]);
     throw err;
   } finally { await ctx.close(); }
 }

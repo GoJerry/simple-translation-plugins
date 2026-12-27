@@ -263,13 +263,6 @@
     }
   }
 
-  // HTML转义函数
-  function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
   // 显示提示
   function showToast(message) {
     const toast = document.createElement('div');
@@ -464,208 +457,10 @@
 
   async function translateFullPage() {
     const config = await getConfig();
-
-    // 获取页面主要内容，过滤掉导航、广告等
-    const mainContent = getMainContent();
-    if (!mainContent || mainContent.length === 0) {
-      showToast('未找到可翻译的内容');
-      return;
-    }
-
-    // 创建全屏覆盖层
-    const overlay = document.createElement('div');
-    if (document.getElementById('st-fullpage-overlay')) return;
+    if (!config.enableFullPage) return;
     hidePopup(true);
-    overlay.id = 'st-fullpage-overlay';
-    overlay.classList.toggle('st-dark-theme',useDark(config));
-    overlay.innerHTML = `
-      <div class="st-fullpage-container">
-        <div class="st-fullpage-header">
-          <div class="st-fullpage-title">
-            <h3>双语对照翻译</h3>
-            <span class="st-fullpage-stats">已翻译 0 / ${mainContent.length} 段</span>
-          </div>
-          <div class="st-fullpage-controls">
-            <button class="st-fullpage-btn st-btn-original" title="显示原文">原文</button>
-            <button class="st-fullpage-btn st-btn-bilingual active" title="双语对照">对照</button>
-            <button class="st-fullpage-btn st-btn-translated" title="仅译文">译文</button>
-            <button class="st-fullpage-btn st-btn-copy" title="复制全部译文">复制译文</button>
-            <button class="st-fullpage-close">✕</button>
-          </div>
-        </div>
-        <div class="st-fullpage-progress">
-          <div class="st-fullpage-progress-bar"></div>
-        </div>
-        <div class="st-fullpage-content"></div>
-      </div>
-    `;
-    document.body.appendChild(overlay);
-
-    // 关闭按钮
-    overlay.querySelector('.st-fullpage-close').addEventListener('click', () => overlay.remove());
-
-    // 视图切换按钮
-    const content = overlay.querySelector('.st-fullpage-content');
-    overlay.querySelector('.st-btn-original').addEventListener('click', () => {
-      content.className = 'st-fullpage-content view-original';
-      updateActiveBtn(overlay, '.st-btn-original');
-    });
-    overlay.querySelector('.st-btn-bilingual').addEventListener('click', () => {
-      content.className = 'st-fullpage-content view-bilingual';
-      updateActiveBtn(overlay, '.st-btn-bilingual');
-    });
-    overlay.querySelector('.st-btn-translated').addEventListener('click', () => {
-      content.className = 'st-fullpage-content view-translated';
-      updateActiveBtn(overlay, '.st-btn-translated');
-    });
-
-    // 复制全部译文
-    overlay.querySelector('.st-btn-copy').addEventListener('click', async () => {
-      const translations = [];
-      overlay.querySelectorAll('.st-fullpage-translated').forEach(el => {
-        if (el.textContent && !el.classList.contains('st-translating') && !el.querySelector('.st-error-text')) {
-          translations.push(el.textContent);
-        }
-      });
-      if (translations.length > 0) {
-        await navigator.clipboard.writeText(translations.join('\n\n'));
-        showToast(`已复制 ${translations.length} 段译文`);
-      }
-    });
-
-    const progressBar = overlay.querySelector('.st-fullpage-progress-bar');
-    const statsSpan = overlay.querySelector('.st-fullpage-stats');
-
-    let completed = 0;
-    let failures = 0;
-    let consecutiveFailures = 0;
-    const batchSize = config.primaryEngine === 'local' && config.engines.length === 1 ? 2 : 1;
-    const { from:sourceLang, to:targetLang } = Catalog.direction(mainContent.slice(0,3).join(' '),config);
-    const session = { ...config };
-
-    // 创建段落块（先显示原文）
-    mainContent.forEach((para, idx) => {
-      const block = document.createElement('div');
-      block.className = 'st-fullpage-block';
-      block.dataset.index = idx;
-      block.innerHTML = `
-        <div class="st-fullpage-source">${escapeHtml(para)}</div>
-        <div class="st-fullpage-translated st-translating">
-          <div class="st-mini-spinner"></div>
-          <span>翻译中...</span>
-        </div>
-      `;
-      content.appendChild(block);
-    });
-
-    // 分批翻译
-    for (let i = 0; i < mainContent.length; i += batchSize) {
-      if (!overlay.isConnected) return;
-      const batch = mainContent.slice(i, i + batchSize);
-
-      await Promise.all(batch.map(async (para, idx) => {
-        const actualIdx = i + idx;
-        const block = content.querySelector(`.st-fullpage-block[data-index="${actualIdx}"]`);
-        const translatedEl = block?.querySelector('.st-fullpage-translated');
-
-        if (!block || !translatedEl) return;
-
-        try {
-          // 跳过太短的文本
-          if (para.trim().length < 3) {
-            translatedEl.innerHTML = escapeHtml(para);
-            translatedEl.classList.remove('st-translating');
-          } else {
-            const result = await Translation.translate(session, para, sourceLang, targetLang, { active: () => overlay.isConnected });
-            // Retain a working engine for remaining paragraphs instead of repeating a 402/429 on every block.
-            if (result.errors.length) {
-              session.engines = session.engines.slice(session.engines.indexOf(result.id));
-              session.primaryEngine = result.id;
-              overlay.querySelector('h3').textContent = '双语对照 · ' + result.engine;
-            }
-            translatedEl.textContent = result.translatedText;
-            translatedEl.dir = 'auto';
-            translatedEl.classList.remove('st-translating');
-          }
-          consecutiveFailures = 0;
-        } catch (error) {
-          consecutiveFailures++;
-          failures++;
-          translatedEl.innerHTML = `<span class="st-error-text">翻译失败 · ${escapeHtml(error.message)}</span>`;
-          translatedEl.classList.remove('st-translating');
-        }
-
-        completed++;
-      }));
-
-      // 更新进度
-      const percent = Math.round((completed / mainContent.length) * 100);
-      progressBar.style.width = `${percent}%`;
-      statsSpan.textContent = `已翻译 ${completed} / ${mainContent.length} 段`;
-
-      if (consecutiveFailures >= 3 && completed < mainContent.length) {
-        content.querySelectorAll('.st-translating').forEach(el => {
-          el.innerHTML = '<span class="st-error-text">已暂停，请检查引擎后重试</span>';
-          el.classList.remove('st-translating');
-        });
-        statsSpan.textContent = '连续失败，已暂停请求';
-        return;
-      }
-    }
-
-    progressBar.style.width = '100%';
-    statsSpan.textContent = `已完成 ${completed - failures} 段，失败 ${failures} 段`;
-  }
-
-  // 获取页面主要内容
-  function getMainContent() {
-    // 尝试找到主要内容区域
-    const selectors = [
-      'article', 'main', '[role="main"]',
-      '.post-content', '.article-content', '.entry-content',
-      '.content', '.main-content',
-      '#content', '#main-content',
-      '.markdown-body', '.post'
-    ];
-
-    let mainElement = null;
-    for (const selector of selectors) {
-      mainElement = document.querySelector(selector);
-      if (mainElement) break;
-    }
-
-    // 如果没找到，使用 body
-    if (!mainElement) {
-      mainElement = document.body;
-    }
-
-    // 提取文本段落
-    const paragraphs = [];
-    const elements = mainElement.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, td, th, blockquote');
-
-    elements.forEach(el => {
-      // 过滤掉导航、广告等
-      if (el.closest('#st-translate-popup, #st-fullpage-overlay, #st-screenshot-preview, nav, header, footer, aside, .sidebar, .advertisement, .ads, script, style')) {
-        return;
-      }
-
-      if (el.isContentEditable || !el.getClientRects().length || getComputedStyle(el).visibility !== 'visible') return;
-      const text = el.innerText?.trim();
-      if (text && text.length > 0 && text.length < 5000) {
-        paragraphs.push(text);
-      }
-    });
-
-    // 去重并过滤
-    return [...new Set(paragraphs)].filter(p => p.length > 0);
-  }
-
-  // 更新活动按钮状态
-  function updateActiveBtn(overlay, activeSelector) {
-    overlay.querySelectorAll('.st-fullpage-btn').forEach(btn => {
-      btn.classList.remove('active');
-    });
-    overlay.querySelector(activeSelector)?.classList.add('active');
+    removeTranslateIcon();
+    PageTranslation.start(config,useDark(config),showToast);
   }
 
   function hidePopup(force = false) {
@@ -683,7 +478,7 @@
     hidePopup(true);
     clearTimeout(selectionTimer);
     removeTranslateIcon();
-    document.getElementById('st-fullpage-overlay')?.remove();
+    PageTranslation.close();
     document.getElementById('st-screenshot-preview')?.remove();
   }
 
@@ -710,7 +505,7 @@
     if (selection.rangeCount === 0) return null;
     return selection.getRangeAt(0).getBoundingClientRect();
   }
-  const surfaces = '#st-translate-icon, #st-translate-popup, #st-fullpage-overlay, #st-screenshot-preview';
+  const surfaces = '#st-translate-icon, #st-translate-popup, #st-page-tools, #st-screenshot-preview';
   function handleMouseUp(e) {
     if (e.target.closest?.(surfaces + ', input, textarea, [contenteditable=true]')) return;
     clearTimeout(selectionTimer);
@@ -778,7 +573,15 @@
   document.addEventListener('mouseup', handleMouseUp);
   document.addEventListener('mousemove', handleMouseMove);
   document.addEventListener('click', handleDocumentClick);
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') forceHidePopup(); });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    if (translatePopup || document.getElementById('st-translate-icon') || document.getElementById('st-screenshot-preview')) {
+      hidePopup(true);
+      clearTimeout(selectionTimer);
+      removeTranslateIcon();
+      document.getElementById('st-screenshot-preview')?.remove();
+    } else if (PageTranslation.running()) PageTranslation.close();
+  });
   document.addEventListener('keyup', e => { if (e.key === 'Alt') clearTimeout(hoverTimer); });
   window.addEventListener('beforeunload',forceHidePopup);
 })();
